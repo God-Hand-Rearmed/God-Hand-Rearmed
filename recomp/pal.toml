@@ -1,0 +1,14 @@
+[general]
+# build.py generate stages the hashed PAL ELF and derives these CSVs from it.
+input = "../build/pal-code.elf"
+output = "../generated"
+ghidra_output = "../build/pal-functions.csv"
+runtime_relocations = "../build/pal-runtime-relocations.csv"
+ghidra_map_merge = true
+single_file_output = false
+output_worker_threads = 8
+patch_syscalls = false
+patch_cop0 = false
+patch_cache = false
+auto_stub_by_name = false
+direct_tail_calls = false

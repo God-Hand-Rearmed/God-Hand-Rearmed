@@ -1,4 +1,5 @@
 // Playable Olivia at run time (see olivia_player.h).
+#include "kamite/guest_address.h"
 #include "kamite/olivia_player.h"
 #include "kamite/body_detail.h"
 #include "kamite/disc_files.h"
@@ -51,7 +52,7 @@ namespace kamite::olivia_player
         // Gene's coat (the player's +0x68C, pl01 ...): every mesh node hidden each time it is packed for drawing. Her
         // coat files are empty already, but a coat built from Gene's file stays (K, Nov 19: the dress run showed his coat
         // after a save state and a memory card load), so it is hidden where it is drawn too.
-        constexpr uint32_t kGetMeshPtr = 0x0014B6F8u, kTransCallSite = 0x0014A4C0u, kCoat = 0x68Cu;
+        constexpr uint32_t kGetMeshPtr = guestAddress(0x0014B6F8u), kTransCallSite = guestAddress(0x0014A4C0u), kCoat = 0x68Cu;
         constexpr uint32_t kMeshHead = 0x25Cu, kNodeNext = 0x404u, kNodeFlags = 0x380u;
         uint32_t rd32(const uint8_t *rdram, uint32_t a)
         {

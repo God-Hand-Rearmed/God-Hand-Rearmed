@@ -2410,7 +2410,7 @@ namespace kamite::launcher
         {
             if (image.empty())
             {
-                state.installMessage = "Choose your disc image (USA, SLUS-21503).";
+                state.installMessage = std::string("Choose your disc image (") + kDiscEdition + ").";
                 state.installError = true;
                 return false;
             }
@@ -2542,8 +2542,8 @@ namespace kamite::launcher
             pushSize(state, 22.0f);
             ImGui::BeginChild("install", ImVec2(width, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders |
                                                                   ImGuiChildFlags_AlwaysUseWindowPadding);
-            ImGui::TextWrapped("The port plays from your own disc image (USA, SLUS-21503: an .iso, or a .chd of it). "
-                               "Nothing is copied: the game reads it while you play, so keep it where it is.");
+            ImGui::TextWrapped("Choose your own %s disc image (.iso or .chd). The game reads it while you play, "
+                               "so keep it where it is.", kDiscEdition);
             ImGui::Spacing();
             if (ImGui::Button("Choose disc image..."))
             {
@@ -6275,7 +6275,7 @@ namespace kamite::launcher
 
     namespace
     {
-        // Texture packs live in mods/ as mods (K, Nov 22). Once: an install's textures/SLUS-21503 next to the game moves
+        // Texture packs live in mods/ as mods. Once: an install's textures/<serial> next to the game moves
         // to mods/Texture Pack (a rename: same drive), and a mods/Loose Textures starter mod is made for loose images;
         // [Mods] TexturesMoved=1 after, so a deleted starter stays deleted. Returns the note for the Mods tab ("" none).
         std::string prepareTextureMods(State &state)
@@ -6286,7 +6286,7 @@ namespace kamite::launcher
             std::error_code error;
             fs::create_directories(mods, error);
             std::string note;
-            const fs::path old = exeDir / "textures" / "SLUS-21503";
+            const fs::path old = exeDir / "textures" / kSerial;
             if (fs::is_directory(old / "replacements", error))
             {
                 std::string folder = "Texture Pack";
@@ -6504,14 +6504,17 @@ namespace kamite::launcher
         }
         state.volume = std::clamp(static_cast<float>(std::atof(state.ini.get("Launcher", "Volume", "0.8").c_str())), 0.0f, 1.0f);
         state.exePath = platform::thisExe();
-        update::cleanup(kamite::paths::programDir());
-        if (g_updateCheck.state.load() == static_cast<int>(update::CheckState::Off))
+        if constexpr (!kPalBuild)
         {
-            std::string channel = state.ini.get("Launcher", "Channel", "");
-            for (char &ch : channel)
-                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-            // UpdateTest: a dev build's test switch; Channel=tester: the tester zip's (builds of main).
-            update::startCheck(g_updateCheck, state.ini.getBool("Launcher", "UpdateTest", false), channel == "tester");
+            update::cleanup(kamite::paths::programDir());
+            if (g_updateCheck.state.load() == static_cast<int>(update::CheckState::Off))
+            {
+                std::string channel = state.ini.get("Launcher", "Channel", "");
+                for (char &ch : channel)
+                    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                // UpdateTest: a dev build's test switch; Channel=tester: the tester zip's (builds of main).
+                update::startCheck(g_updateCheck, state.ini.getBool("Launcher", "UpdateTest", false), channel == "tester");
+            }
         }
         KM_INFO(Boot, "launcher: " << update::versionLabel());
 #if KAMITE_LAUNCHER_STEAM

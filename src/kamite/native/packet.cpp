@@ -4,6 +4,7 @@
 // run<Env>() is the recompiled function's effect (SLUS_215.03): the same loads and stores in the same order, the same
 // registers left behind (ee_ctx.h: how the generated code writes them), the guest calls' cycles; footprints recorded.
 
+#include "kamite/guest_address.h"
 #include "kamite/native/native.h"
 #include "kamite/native/draw_list.h"
 #include "kamite/native/ee_ctx.h"
@@ -29,7 +30,7 @@ namespace kamite::native::packet
         {
             uint32_t desc0, desc20, slot, tail;
         };
-        constexpr uint32_t kLink = 0x14FF00u;
+        constexpr uint32_t kLink = guestAddress(0x14FF00u);
 
         // Where the link reads and writes, from the registers it will be called with (a0, a1 whole, a3); false when
         // any of it is outside plain RAM.
@@ -73,7 +74,7 @@ namespace kamite::native::packet
             e::setLow64(ctx, e::v0, e::u64(ctx, e::v0) | e::u64(ctx, e::a0));
             const uint32_t target = e::u32(ctx, e::ra);
             e::write64(env, link.tail, e::u64(ctx, e::v0)); // the jr's delay slot
-            e::jrRa(ctx, 0x14FF50u, target, true);
+            e::jrRa(ctx, guestAddress(0x14FF50u), target, true);
         }
 
 
@@ -81,7 +82,7 @@ namespace kamite::native::packet
         // The frame's half (the word at 0x7476B0 & 1) picks the descriptor at a0 + 0xB00 + a1 * 8 + half * 4; then
         // 0x14FF00. 0x31A650 (a2 = the index, a3 = the packet, t0 = its last tag, or a3's when t0 is 0); 0x31A600
         // (a2 = the index, a3 = the packet and its last tag).
-        constexpr uint32_t kQueue = 0x31A650u, kQueueOne = 0x31A600u, kFrameHalf = 0x7476B0u;
+        constexpr uint32_t kQueue = guestAddress(0x31A650u), kQueueOne = guestAddress(0x31A600u), kFrameHalf = guestAddress(0x7476B0u);
 
         bool clearOf(uint32_t frame, const Link &link)
         {
@@ -150,13 +151,13 @@ namespace kamite::native::packet
             e::move(ctx, e::t2, e::a0);
             e::setLow64(ctx, e::v0, inRange ? 1u : 0u);
             e::move(ctx, e::a3, e::t0); // the beqz's delay slot
-            e::delaySlot(ctx, 0x31A668u);
+            e::delaySlot(ctx, guestAddress(0x31A668u));
             if (!inRange)
             {
-                leaveQueue(env, ctx, frame, 0x31A6A4u);
+                leaveQueue(env, ctx, frame, guestAddress(0x31A6A4u));
                 return true;
             }
-            e::setS32(ctx, e::v0, 0x00740000u);
+            e::setS32(ctx, e::v0, guestAddress(0x00740000u));
             e::setS32(ctx, e::a0, e::u32(ctx, e::a1) << 3);
             e::setS32(ctx, e::v1, e::read32(env, kFrameHalf & PS2_RAM_MASK));
             if (e::u64(ctx, e::a3) == 0u)
@@ -167,12 +168,12 @@ namespace kamite::native::packet
             e::setS32(ctx, e::v1, e::u32(ctx, e::v1) << 2);
             e::setS32(ctx, e::v1, e::u32(ctx, e::v1) + e::u32(ctx, e::a0));
             e::setS32(ctx, e::v1, e::u32(ctx, e::t2) + e::u32(ctx, e::v1));
-            e::jal(ctx, 0x31A698u, kLink, true);
+            e::jal(ctx, guestAddress(0x31A698u), kLink, true);
             e::setS32(ctx, e::a0, e::read32(env, (e::u32(ctx, e::v1) + 0xB00u) & PS2_RAM_MASK));
             if (env.call())
                 return false;
             linkOn(env, ctx, q.plan);
-            leaveQueue(env, ctx, frame, 0x31A6A4u);
+            leaveQueue(env, ctx, frame, guestAddress(0x31A6A4u));
             return true;
         }
 
@@ -188,12 +189,12 @@ namespace kamite::native::packet
             return plainRam(address, size, offset);
         }
         // The GS register table at 0x4A5D80 (8-byte entries; index & 0xFF, and the next one).
-        constexpr uint32_t kGsTable = 0x4A5D80u;
+        constexpr uint32_t kGsTable = guestAddress(0x4A5D80u);
         bool gsTablePlain() { return plain(kGsTable, 0x100u * 8u + 8u); }
 
         // ---- func_00155D60 (a0 = node, a1 = value, a2 = index): an empty countdown on the byte at +0x385, then
         // *(a0 + a2 * 0xB0 + 0x30) = a1. A byte of 0 counts from -1 (~4G backward branches): declined.
-        constexpr uint32_t kCountdown = 0x155D60u;
+        constexpr uint32_t kCountdown = guestAddress(0x155D60u);
         // The asm body ForwardNodeUpdate's asm version runs inline (the standalone native is countdownReadable, R1);
         // false = stopped at a checkpoint (ctx left there).
         template <class Env>
@@ -205,10 +206,10 @@ namespace kamite::native::packet
             {
                 const bool taken = e::u64(ctx, e::v0) != 0u;
                 addiu(ctx, e::v0, e::v0, -1); // the bnez's delay slot
-                e::delaySlot(ctx, 0x155D78u);
+                e::delaySlot(ctx, guestAddress(0x155D78u));
                 if (!taken)
                     break;
-                ctx->pc = 0x155D68u;
+                ctx->pc = guestAddress(0x155D68u);
                 if (env.checkpoint(32u))
                     return false;
             }
@@ -217,14 +218,14 @@ namespace kamite::native::packet
             addu(ctx, e::v0, e::v1, e::a0);
             const uint32_t target = e::u32(ctx, e::ra);
             sd(env, ctx, e::a1, e::v0, 0x30);
-            e::jrRa(ctx, 0x155D8Cu, target, true);
+            e::jrRa(ctx, guestAddress(0x155D8Cu), target, true);
             return true;
         }
 
         // ---- cModel_getMeshPtr 0x14B6F8 (a0 = model, a1 = index): the mesh list (+0x25C, next +0x404), the a1-th mesh
         // (the first one past the list's end). Observed (body_detail, bone_tweaks, olivia_coat): natives run behind the
         // observers; a native caller runs them itself (env.observe).
-        constexpr uint32_t kGetMeshPtr = 0x14B6F8u;
+        constexpr uint32_t kGetMeshPtr = guestAddress(0x14B6F8u);
         constexpr int kMaxMeshes = 4096;
         // The asm walk ForwardNodeUpdate's asm version runs inline (the standalone native is meshReadable, R1).
         template <class Env>
@@ -233,7 +234,7 @@ namespace kamite::native::packet
             addiu(ctx, e::v1, e::a1, -1);
             const bool first = e::u64(ctx, e::a1) == 0u;
             lw(env, ctx, e::v0, e::a0, 0x25C); // the beqz's delay slot
-            e::delaySlot(ctx, 0x14B6FCu);
+            e::delaySlot(ctx, guestAddress(0x14B6FCu));
             if (first)
             {
                 ctx->pc = e::u32(ctx, e::ra);
@@ -245,12 +246,12 @@ namespace kamite::native::packet
             {
                 const bool more = e::u64(ctx, e::v0) != 0u;
                 addiu(ctx, e::v1, e::v1, -1); // the bnez's delay slot
-                e::delaySlot(ctx, 0x14B710u);
+                e::delaySlot(ctx, guestAddress(0x14B710u));
                 if (!more)
                 {
                     const uint32_t target = e::u32(ctx, e::ra);
                     lw(env, ctx, e::v0, e::a0, 0x25C);
-                    e::jrRa(ctx, 0x14B718u, target, true);
+                    e::jrRa(ctx, guestAddress(0x14B718u), target, true);
                     return true;
                 }
                 if (e::u64(ctx, e::v1) == e::u64(ctx, e::a1)) // bnel not taken: its delay slot skipped
@@ -259,8 +260,8 @@ namespace kamite::native::packet
                     return true;
                 }
                 lw(env, ctx, e::v0, e::v0, 0x404);
-                e::delaySlot(ctx, 0x14B720u);
-                ctx->pc = 0x14B710u;
+                e::delaySlot(ctx, guestAddress(0x14B720u));
+                ctx->pc = guestAddress(0x14B710u);
                 if (env.checkpoint(32u))
                     return false;
             }
@@ -268,7 +269,7 @@ namespace kamite::native::packet
 
         // ---- ForwardNodeUpdate_14D768 (a0 = model, a1, a2): for every mesh node from getMeshPtr(model, 0): 0x155D60(
         // node, a1, a2). A 0x40 frame: s0-s2 (sq), ra (sd).
-        constexpr uint32_t kForwardNodes = 0x14D768u;
+        constexpr uint32_t kForwardNodes = guestAddress(0x14D768u);
         constexpr int kMaxNodes = 256;
         struct Span
         {
@@ -323,7 +324,7 @@ namespace kamite::native::packet
             sqOp(env, ctx, e::s0, e::sp, 0x30);
             daddu(ctx, e::s1, e::a2, e::zero);
             sd(env, ctx, e::ra, e::sp, 0);
-            e::jal(ctx, 0x14D784u, kGetMeshPtr, true);
+            e::jal(ctx, guestAddress(0x14D784u), kGetMeshPtr, true);
             daddu(ctx, e::a1, e::zero, e::zero);
             if (env.call())
                 return true;
@@ -334,7 +335,7 @@ namespace kamite::native::packet
             if (e::u64(ctx, e::s0) == 0u)
             {
                 lqOp(env, ctx, e::s0, e::sp, 0x30); // the beql's delay slot
-                e::delaySlot(ctx, 0x14D790u);
+                e::delaySlot(ctx, guestAddress(0x14D790u));
             }
             else
             {
@@ -342,7 +343,7 @@ namespace kamite::native::packet
                 for (;;)
                 {
                     daddu(ctx, e::a1, e::s2, e::zero);
-                    e::jal(ctx, 0x14D7A4u, kCountdown, true);
+                    e::jal(ctx, guestAddress(0x14D7A4u), kCountdown, true);
                     daddu(ctx, e::a2, e::s1, e::zero);
                     if (env.call())
                         return true;
@@ -351,10 +352,10 @@ namespace kamite::native::packet
                     lw(env, ctx, e::s0, e::s0, 0x404);
                     const bool more = e::u64(ctx, e::s0) != 0u;
                     daddu(ctx, e::a0, e::s0, e::zero); // the bnez's delay slot
-                    e::delaySlot(ctx, 0x14D7B0u);
+                    e::delaySlot(ctx, guestAddress(0x14D7B0u));
                     if (!more)
                         break;
-                    ctx->pc = 0x14D7A0u;
+                    ctx->pc = guestAddress(0x14D7A0u);
                     if (env.checkpoint(32u))
                         return true;
                 }
@@ -365,13 +366,13 @@ namespace kamite::native::packet
             ld(env, ctx, e::ra, e::sp, 0);
             const uint32_t target = e::u32(ctx, e::ra);
             addiu(ctx, e::sp, e::sp, 0x40);
-            e::jrRa(ctx, 0x14D7C8u, target, true);
+            e::jrRa(ctx, guestAddress(0x14D7C8u), target, true);
             return true;
         }
 
         // ---- PostInc 0x15B0F0 (a0 = size): the frame's bump allocator (pointer at 0x566E10, the frame half's 0x60000
         // bytes at 0x506E10): v0 = the old pointer and the pointer moves, or v0 = 0 when the block won't fit.
-        constexpr uint32_t kPostInc = 0x15B0F0u; // the native: postIncReadable (R2)
+        constexpr uint32_t kPostInc = guestAddress(0x15B0F0u); // the native: postIncReadable (R2)
 
         // The pair of GS table words packed as the code does: (entry.hi | 0x30000000) low, (entry.lo & 0x0FFFFFFF) high
         // (gsTagOf). 0x155AE8 / 0x155BE8 run readable (R2 below); 0x155C68's asm body stays until its readable one is
@@ -379,15 +380,15 @@ namespace kamite::native::packet
 
         // ---- func_00155AE8 (a0 = base, a1 = index, a2 = record): two tags into record a2 of base (+0x70 / +0x80, records
         // 0xB0 bytes): entries index / index + 1 of the GS table, or a 0x10000000 tag first when index < 0.
-        constexpr uint32_t kTwoTags = 0x155AE8u;
+        constexpr uint32_t kTwoTags = guestAddress(0x155AE8u);
 
         // ---- func_00155BE8 (a0 = object, a1 = index, a2 = slot): the slot's packet (*(a0 + a2 * 4 + 0x220)) gets
         // +0x60 = 0x10000000 and +0x50 = the index's GS table pair (0x10000000 when index < 0).
-        constexpr uint32_t kSlotTags = 0x155BE8u;
+        constexpr uint32_t kSlotTags = guestAddress(0x155BE8u);
 
         // ---- func_00155C68 (a0 = first tag, a1 = second tag, a2 = index): *a0 = the index's GS table pair (0x10000000
         // when index < 0), *a1 = index + 1's.
-        constexpr uint32_t kTagPair = 0x155C68u;
+        constexpr uint32_t kTagPair = guestAddress(0x155C68u);
         template <class Env>
         bool tagPair(Env &env, R5900Context *ctx)
         {
@@ -397,7 +398,7 @@ namespace kamite::native::packet
             daddu(ctx, e::t2, e::a2, e::zero);
             const bool negative = e::s64(ctx, e::t2) < 0;
             daddu(ctx, e::t4, e::a1, e::zero); // the bltz's delay slot
-            e::delaySlot(ctx, 0x155C70u);
+            e::delaySlot(ctx, guestAddress(0x155C70u));
             const uint32_t target = e::u32(ctx, e::ra);
             if (!negative)
             {
@@ -433,7 +434,7 @@ namespace kamite::native::packet
                 dsll32(ctx, e::v1, e::v1, 0);
                 or_(ctx, e::v0, e::v0, e::v1);
                 sd(env, ctx, e::v0, e::t4, 0);
-                e::jrRa(ctx, 0x155CF4u, target, true);
+                e::jrRa(ctx, guestAddress(0x155CF4u), target, true);
                 return true;
             }
             andi(ctx, e::t2, e::t2, 0xFF);
@@ -457,7 +458,7 @@ namespace kamite::native::packet
             dsll32(ctx, e::a0, e::a0, 0);
             or_(ctx, e::v0, e::v0, e::a0);
             sd(env, ctx, e::v0, e::t4, 0);
-            e::jrRa(ctx, 0x155D4Cu, target, true);
+            e::jrRa(ctx, guestAddress(0x155D4Cu), target, true);
             return true;
         }
 
@@ -468,8 +469,8 @@ namespace kamite::native::packet
         // GS flag 0x800 (at 0x747A2C) is set (unless the sign argument is negative) or the records are used up, else 0.
         // A 0x10 frame (ra). The plan predicts every address before anything changes; the queue's plan is made from the
         // registers it will get and no write here may touch what it reads.
-        constexpr uint32_t kTexture = 0x150DC8u, kTextureBlock = 0x150F68u, kTextureStrip = 0x151168u;
-        constexpr uint32_t kGsFlag = 0x747A2Cu, kOrderTable = 0x754C80u;
+        constexpr uint32_t kTexture = guestAddress(0x150DC8u), kTextureBlock = guestAddress(0x150F68u), kTextureStrip = guestAddress(0x151168u);
+        constexpr uint32_t kGsFlag = guestAddress(0x747A2Cu), kOrderTable = guestAddress(0x754C80u);
         struct TextureWrites
         {
             Span spans[12];
@@ -620,7 +621,7 @@ namespace kamite::native::packet
             daddu(ctx, e::t2, e::a3, e::zero);
             const bool negative = e::s64(ctx, e::t2) < 0;
             daddu(ctx, e::t4, e::a2, e::zero);
-            e::delaySlot(ctx, 0x150DDCu);
+            e::delaySlot(ctx, guestAddress(0x150DDCu));
             if (!negative)
             {
                 lui(ctx, e::v1, 0x74);
@@ -628,10 +629,10 @@ namespace kamite::native::packet
                 andi(ctx, e::v0, e::v0, 0x800);
                 const bool set = e::u64(ctx, e::v0) != 0u;
                 addiu(ctx, e::v0, e::zero, -1);
-                e::delaySlot(ctx, 0x150DF0u);
+                e::delaySlot(ctx, guestAddress(0x150DF0u));
                 if (set)
                 {
-                    textureReturn(env, ctx, 0x150F60u);
+                    textureReturn(env, ctx, guestAddress(0x150F60u));
                     return true;
                 }
             }
@@ -639,12 +640,12 @@ namespace kamite::native::packet
             addiu(ctx, e::v0, e::zero, 0x280);
             const bool more = e::u64(ctx, e::a2) != e::u64(ctx, e::v0);
             lui(ctx, e::v0, 0x74);
-            e::delaySlot(ctx, 0x150E00u);
+            e::delaySlot(ctx, guestAddress(0x150E00u));
             if (!more)
             {
                 addiu(ctx, e::v0, e::zero, -1);
-                e::delaySlot(ctx, 0x150E08u);
-                textureReturn(env, ctx, 0x150F60u);
+                e::delaySlot(ctx, guestAddress(0x150E08u));
+                textureReturn(env, ctx, guestAddress(0x150F60u));
                 return true;
             }
             addiu(ctx, e::v1, e::zero, 0x180);
@@ -676,12 +677,12 @@ namespace kamite::native::packet
             lqOp(env, ctx, e::v0, e::t1, 0x10);
             const bool zero = e::u64(ctx, e::a0) == 0u;
             sqOp(env, ctx, e::v0, e::a3, 0x20);
-            e::delaySlot(ctx, 0x150E7Cu);
+            e::delaySlot(ctx, guestAddress(0x150E7Cu));
             if (!zero)
             {
                 lw(env, ctx, e::v0, e::a3, 0x24);
                 addu(ctx, e::v0, e::v0, e::t4);
-                e::delaySlot(ctx, 0x150E88u);
+                e::delaySlot(ctx, guestAddress(0x150E88u));
             }
             else
             {
@@ -710,12 +711,12 @@ namespace kamite::native::packet
             or_(ctx, e::v0, e::v0, e::a2);
             const uint64_t kind = e::u64(ctx, e::t0);
             sw(env, ctx, e::v0, e::a3, 0x7C);
-            e::delaySlot(ctx, 0x150EE8u);
+            e::delaySlot(ctx, guestAddress(0x150EE8u));
             if (kind != 0u)
             {
                 addiu(ctx, e::v0, e::zero, 0x3);
                 addiu(ctx, e::v0, e::zero, 0x2);
-                e::delaySlot(ctx, 0x150EF4u);
+                e::delaySlot(ctx, guestAddress(0x150EF4u));
             }
             if (kind == 0u || kind == 3u)
             {
@@ -723,12 +724,12 @@ namespace kamite::native::packet
                 addiu(ctx, e::a1, e::zero, 0x1);
                 addiu(ctx, e::a0, e::a0, 0x4C80);
                 addiu(ctx, e::a2, e::zero, 0xE);
-                e::delaySlot(ctx, 0x150F08u);
+                e::delaySlot(ctx, guestAddress(0x150F08u));
             }
             else
             {
                 addiu(ctx, e::v0, e::zero, 0x1); // bne t0, v0 (2)'s delay slot
-                e::delaySlot(ctx, 0x150F10u);
+                e::delaySlot(ctx, guestAddress(0x150F10u));
                 if (kind == 2u)
                 {
                     lui(ctx, e::a0, 0x75);
@@ -739,26 +740,26 @@ namespace kamite::native::packet
                 else
                 {
                     daddu(ctx, e::v0, e::zero, e::zero); // bne t0, v0 (1)'s delay slot
-                    e::delaySlot(ctx, 0x150F38u);
+                    e::delaySlot(ctx, guestAddress(0x150F38u));
                     if (kind == 1u)
                     {
                         lui(ctx, e::a0, 0x75);
                         addiu(ctx, e::a1, e::zero, 0x1);
                         addiu(ctx, e::a0, e::a0, 0x4C80);
                         addiu(ctx, e::a2, e::zero, 0x2);
-                        if (!textureCall(env, ctx, 0x150F50u, t.q))
+                        if (!textureCall(env, ctx, guestAddress(0x150F50u), t.q))
                             return true;
                         daddu(ctx, e::v0, e::zero, e::zero);
                     }
-                    textureReturn(env, ctx, 0x150F60u);
+                    textureReturn(env, ctx, guestAddress(0x150F60u));
                     return true;
                 }
             }
-            if (!textureCall(env, ctx, 0x150F28u, t.q))
+            if (!textureCall(env, ctx, guestAddress(0x150F28u), t.q))
                 return true;
             daddu(ctx, e::v0, e::zero, e::zero);
-            e::delaySlot(ctx, 0x150F30u);
-            textureReturn(env, ctx, 0x150F60u);
+            e::delaySlot(ctx, guestAddress(0x150F30u));
+            textureReturn(env, ctx, guestAddress(0x150F60u));
             return true;
         }
 
@@ -870,7 +871,7 @@ namespace kamite::native::packet
             daddu(ctx, e::t8, e::t1, e::zero);
             const bool negative = e::s64(ctx, e::t3) < 0;
             lw(env, ctx, e::t9, e::sp, 0x10);
-            e::delaySlot(ctx, 0x150F80u);
+            e::delaySlot(ctx, guestAddress(0x150F80u));
             if (!negative)
             {
                 lui(ctx, e::v1, 0x74);
@@ -878,10 +879,10 @@ namespace kamite::native::packet
                 andi(ctx, e::v0, e::v0, 0x800);
                 const bool set = e::u64(ctx, e::v0) != 0u;
                 addiu(ctx, e::v0, e::zero, -1);
-                e::delaySlot(ctx, 0x150F94u);
+                e::delaySlot(ctx, guestAddress(0x150F94u));
                 if (set)
                 {
-                    textureReturn(env, ctx, 0x151160u);
+                    textureReturn(env, ctx, guestAddress(0x151160u));
                     return true;
                 }
             }
@@ -889,12 +890,12 @@ namespace kamite::native::packet
             addiu(ctx, e::v0, e::zero, 0x280);
             const bool more = e::u64(ctx, e::a2) != e::u64(ctx, e::v0);
             lui(ctx, e::a0, 0x74);
-            e::delaySlot(ctx, 0x150FA4u);
+            e::delaySlot(ctx, guestAddress(0x150FA4u));
             if (!more)
             {
                 addiu(ctx, e::v0, e::zero, -1);
-                e::delaySlot(ctx, 0x150FACu);
-                textureReturn(env, ctx, 0x151160u);
+                e::delaySlot(ctx, guestAddress(0x150FACu));
+                textureReturn(env, ctx, guestAddress(0x151160u));
                 return true;
             }
             addiu(ctx, e::v0, e::zero, 0x180);
@@ -910,45 +911,45 @@ namespace kamite::native::packet
             addu(ctx, e::v0, e::t6, e::v0);
             const uint64_t fmt = e::u64(ctx, e::t5);
             addu(ctx, e::t6, e::v0, e::v1); // the beq's delay slot
-            e::delaySlot(ctx, 0x150FE0u);
+            e::delaySlot(ctx, guestAddress(0x150FE0u));
             if (fmt == 0x13u)
             {
                 daddu(ctx, e::t7, e::t8, e::zero); // b's delay slot
-                e::delaySlot(ctx, 0x15101Cu);
+                e::delaySlot(ctx, guestAddress(0x15101Cu));
             }
             else
             {
                 slti(ctx, e::v0, e::t5, 0x14);
                 const bool low = e::u64(ctx, e::v0) != 0u;
                 addiu(ctx, e::v0, e::zero, 0x14);
-                e::delaySlot(ctx, 0x150FECu);
+                e::delaySlot(ctx, guestAddress(0x150FECu));
                 if (low)
                 {
                     daddu(ctx, e::v0, e::zero, e::zero);
-                    e::delaySlot(ctx, 0x150FF4u);
+                    e::delaySlot(ctx, guestAddress(0x150FF4u));
                     if (fmt != 0u)
                     {
                         ld(env, ctx, e::ra, e::sp, 0); // b 0x151160's delay slot
-                        e::delaySlot(ctx, 0x150FFCu);
+                        e::delaySlot(ctx, guestAddress(0x150FFCu));
                         const uint32_t target = e::u32(ctx, e::ra);
                         addiu(ctx, e::sp, e::sp, 0x10);
-                        e::jrRa(ctx, 0x151160u, target, true);
+                        e::jrRa(ctx, guestAddress(0x151160u), target, true);
                         return true;
                     }
                     sll(ctx, e::t7, e::t8, 2);
-                    e::delaySlot(ctx, 0x151014u);
+                    e::delaySlot(ctx, guestAddress(0x151014u));
                 }
                 else
                 {
                     daddu(ctx, e::v0, e::zero, e::zero);
-                    e::delaySlot(ctx, 0x151004u);
+                    e::delaySlot(ctx, guestAddress(0x151004u));
                     if (fmt != 0x14u)
                     {
                         ld(env, ctx, e::ra, e::sp, 0);
-                        e::delaySlot(ctx, 0x15100Cu);
+                        e::delaySlot(ctx, guestAddress(0x15100Cu));
                         const uint32_t target = e::u32(ctx, e::ra);
                         addiu(ctx, e::sp, e::sp, 0x10);
-                        e::jrRa(ctx, 0x151160u, target, true);
+                        e::jrRa(ctx, guestAddress(0x151160u), target, true);
                         return true;
                     }
                     srl(ctx, e::v0, e::t8, 31);
@@ -999,8 +1000,8 @@ namespace kamite::native::packet
             sd(env, ctx, e::v0, e::t6, 0x60);
             sd(env, ctx, e::v1, e::t6, 0x70);
             sw(env, ctx, e::a2, e::t6, 0x7C); // the beqz t9's delay slot
-            e::delaySlot(ctx, 0x1510DCu);
-            if (!textureKind(env, ctx, e::t9, 0x1510DCu, 0x151124u, 0x151150u, 0x151160u, t.q))
+            e::delaySlot(ctx, guestAddress(0x1510DCu));
+            if (!textureKind(env, ctx, e::t9, guestAddress(0x1510DCu), guestAddress(0x151124u), guestAddress(0x151150u), guestAddress(0x151160u), t.q))
                 return true;
             return true;
         }
@@ -1040,7 +1041,7 @@ namespace kamite::native::packet
             daddu(ctx, e::t1, e::t2, e::zero);
             const bool negative = e::s64(ctx, e::t3) < 0;
             lw(env, ctx, e::t8, e::sp, 0x10);
-            e::delaySlot(ctx, 0x151188u);
+            e::delaySlot(ctx, guestAddress(0x151188u));
             if (!negative)
             {
                 lui(ctx, e::v1, 0x74);
@@ -1048,10 +1049,10 @@ namespace kamite::native::packet
                 andi(ctx, e::v0, e::v0, 0x800);
                 const bool set = e::u64(ctx, e::v0) != 0u;
                 addiu(ctx, e::v0, e::zero, -1);
-                e::delaySlot(ctx, 0x15119Cu);
+                e::delaySlot(ctx, guestAddress(0x15119Cu));
                 if (set)
                 {
-                    textureReturn(env, ctx, 0x15135Cu);
+                    textureReturn(env, ctx, guestAddress(0x15135Cu));
                     return true;
                 }
             }
@@ -1059,12 +1060,12 @@ namespace kamite::native::packet
             addiu(ctx, e::v0, e::zero, 0x280);
             const bool more = e::u64(ctx, e::a0) != e::u64(ctx, e::v0);
             lui(ctx, e::v1, 0x74);
-            e::delaySlot(ctx, 0x1511ACu);
+            e::delaySlot(ctx, guestAddress(0x1511ACu));
             if (!more)
             {
                 addiu(ctx, e::v0, e::zero, -1);
-                e::delaySlot(ctx, 0x1511B4u);
-                textureReturn(env, ctx, 0x15135Cu);
+                e::delaySlot(ctx, guestAddress(0x1511B4u));
+                textureReturn(env, ctx, guestAddress(0x15135Cu));
                 return true;
             }
             addiu(ctx, e::v0, e::zero, 0x180);
@@ -1083,7 +1084,7 @@ namespace kamite::native::packet
             addiu(ctx, e::a0, e::zero, 0x14);
             const uint64_t fmt = e::u64(ctx, e::t4);
             addu(ctx, e::t6, e::v0, e::a1); // the bne's delay slot
-            e::delaySlot(ctx, 0x1511F4u);
+            e::delaySlot(ctx, guestAddress(0x1511F4u));
             if (fmt == 0x14u)
             {
                 addiu(ctx, e::v0, e::zero, -1);
@@ -1091,14 +1092,14 @@ namespace kamite::native::packet
                 slt(ctx, e::v0, e::v0, e::t1);
                 e::movn(ctx, e::v1, e::t1, e::v0);
                 sra(ctx, e::t1, e::v1, 2); // b's delay slot
-                e::delaySlot(ctx, 0x15120Cu);
+                e::delaySlot(ctx, guestAddress(0x15120Cu));
                 e::mult(ctx, e::a3, e::t7, e::t1);
             }
             else
             {
                 addiu(ctx, e::v0, e::zero, 0x13);
                 e::mult(ctx, e::a3, e::t7, e::t1); // the bne's delay slot
-                e::delaySlot(ctx, 0x151218u);
+                e::delaySlot(ctx, guestAddress(0x151218u));
                 if (fmt == 0x13u)
                 {
                     srl(ctx, e::v0, e::t1, 31);
@@ -1150,15 +1151,15 @@ namespace kamite::native::packet
             sd(env, ctx, e::a2, e::t6, 0x60);
             sd(env, ctx, e::a1, e::t6, 0x70);
             sw(env, ctx, e::a3, e::t6, 0x7C); // the beqz t8's delay slot
-            e::delaySlot(ctx, 0x1512D8u);
-            textureKind(env, ctx, e::t8, 0x1512D8u, 0x151320u, 0x15134Cu, 0x15135Cu, t.q);
+            e::delaySlot(ctx, guestAddress(0x1512D8u));
+            textureKind(env, ctx, e::t8, guestAddress(0x1512D8u), guestAddress(0x151320u), guestAddress(0x15134Cu), guestAddress(0x15135Cu), t.q);
             return true;
         }
 
         // ---- func_002D8070 (a0 = light set, a1 = out, a2 = colour out, f12 = distance): the colour's three channels
         // (+0x16158.. as words, negatives as 0) packed into *a2; out +0x1C = the fade 255 * (1 + near / (far - near) -
         // f12 / (far - near)) clamped to 0..255 (255 when f12 <= 0).
-        constexpr uint32_t kLightFade = 0x2D8070u;
+        constexpr uint32_t kLightFade = guestAddress(0x2D8070u);
         // The fade's maths where the host is exact (operands below 2^126, a normal divisor, no result past FLT_MAX - 1
         // ulp); false otherwise (the recompiled function: ps2ee for those).
         struct Fade
@@ -1202,7 +1203,7 @@ namespace kamite::native::packet
             daddu(ctx, e::a3, e::a0, e::zero);
             // the three channels: lwc1 f1, c.lt.s f1, f0 (0); bc1t (daddu reg, 0); cvt.w.s + mfc1 when not negative
             const int regs[3] = {e::t0, e::a0, e::v1};
-            const uint32_t sites[3] = {0x2D808Cu, 0x2D80B4u, 0x2D80DCu};
+            const uint32_t sites[3] = {guestAddress(0x2D808Cu), guestAddress(0x2D80B4u), guestAddress(0x2D80DCu)};
             for (int k = 0; k < 3; ++k)
             {
                 lui(ctx, e::v0, 0x1);
@@ -1237,7 +1238,7 @@ namespace kamite::native::packet
             e::setC(ctx, e::cLt(ctx, 0, 12));
             or_(ctx, e::v0, e::v0, e::v1);
             sd(env, ctx, e::v0, e::a2, 0); // the bc1f's delay slot
-            e::delaySlot(ctx, 0x2D8114u);
+            e::delaySlot(ctx, guestAddress(0x2D8114u));
             if (e::cBit(ctx))
             {
                 lui(ctx, e::v0, 0x1);
@@ -1254,7 +1255,7 @@ namespace kamite::native::packet
                 ctx->f[0] = addScalar(ctx->f[0], ctx->f[2]);
                 ctx->f[0] = subScalar(ctx->f[0], ctx->f[1]);
                 ctx->f[0] = mulScalar(ctx->f[0], ctx->f[3]); // b's delay slot
-                e::delaySlot(ctx, 0x2D8150u);
+                e::delaySlot(ctx, guestAddress(0x2D8150u));
             }
             else
             {
@@ -1266,7 +1267,7 @@ namespace kamite::native::packet
             if (e::cBit(ctx))
             {
                 e::setFBits(ctx, 0, e::fBits(ctx, 1)); // bc1tl's delay slot
-                e::delaySlot(ctx, 0x2D8170u);
+                e::delaySlot(ctx, guestAddress(0x2D8170u));
             }
             lui(ctx, e::at, 0x437F);
             e::mtc1(ctx, e::at, 1);
@@ -1274,18 +1275,18 @@ namespace kamite::native::packet
             if (e::cBit(ctx))
             {
                 e::setFBits(ctx, 0, e::fBits(ctx, 1));
-                e::delaySlot(ctx, 0x2D818Cu);
+                e::delaySlot(ctx, guestAddress(0x2D818Cu));
             }
             const uint32_t target = e::u32(ctx, e::ra);
             swc1(env, ctx, 0, e::a1, 0x1C);
-            e::jrRa(ctx, 0x2D8194u, target, true);
+            e::jrRa(ctx, guestAddress(0x2D8194u), target, true);
             return true;
         }
 
         // ---- cModel_nodeLayerScreen 0x14BE38 (a0 = model, a1 = node): the node's layer: 2 (0x14 with the model's
         // flag 0x2000), 0x1E when the node is translucent-flagged and the model's alpha * its three colour bytes / 255
         // comes to exactly 1.0, 0x20 when the node's 0x40000000 flag and the word at 0x747AA8 are set.
-        constexpr uint32_t kNodeLayer = 0x14BE38u;
+        constexpr uint32_t kNodeLayer = guestAddress(0x14BE38u);
         template <class Env>
         bool nodeLayer(Env &env, R5900Context *ctx)
         {
@@ -1293,7 +1294,7 @@ namespace kamite::native::packet
             uint32_t flags, nflags, alpha;
             if (!plainRam(model + 0x250u, 4u, flags) || !plainRam(node + 0x380u, 4u, nflags) ||
                 !plainRam(model + 0x24Cu, 4u, alpha) || !plain(model + 0x2B6u, 2u) || !plain(model + 0x2BCu, 1u) ||
-                !plain(0x747AA8u, 4u))
+                !plain(guestAddress(0x747AA8u), 4u))
                 return false;
             if ((e::read32(env, nflags) & 0x20000000u) != 0u && (e::read32(env, alpha) & 0x7FFFFFFFu) >= 0x7E800000u)
                 return false; // alpha * (<= 1) stays below FLT_MAX for |alpha| < 2^126
@@ -1308,7 +1309,7 @@ namespace kamite::native::packet
             and_(ctx, e::v1, e::v1, e::a0);
             const bool plainNode = e::u64(ctx, e::v1) == 0u;
             e::movn(ctx, e::a3, e::a1, e::v0); // the beqz's delay slot
-            e::delaySlot(ctx, 0x14BE5Cu);
+            e::delaySlot(ctx, guestAddress(0x14BE5Cu));
             if (!plainNode)
             {
                 lbu(env, ctx, e::v0, e::a2, 0x2B6);
@@ -1335,7 +1336,7 @@ namespace kamite::native::packet
                 if (e::cBit(ctx))
                 {
                     addiu(ctx, e::a3, e::zero, 0x1E); // bc1tl's delay slot
-                    e::delaySlot(ctx, 0x14BEC8u);
+                    e::delaySlot(ctx, guestAddress(0x14BEC8u));
                 }
             }
             lw(env, ctx, e::v0, e::t0, 0x380);
@@ -1343,7 +1344,7 @@ namespace kamite::native::packet
             and_(ctx, e::v0, e::v0, e::v1);
             const bool layered = e::u64(ctx, e::v0) != 0u;
             lui(ctx, e::v0, 0x74); // the beqz's delay slot
-            e::delaySlot(ctx, 0x14BEDCu);
+            e::delaySlot(ctx, guestAddress(0x14BEDCu));
             if (layered)
             {
                 addiu(ctx, e::a0, e::zero, 0x20);
@@ -1352,7 +1353,7 @@ namespace kamite::native::packet
             }
             const uint32_t target = e::u32(ctx, e::ra);
             daddu(ctx, e::v0, e::a3, e::zero);
-            e::jrRa(ctx, 0x14BEF0u, target, true);
+            e::jrRa(ctx, guestAddress(0x14BEF0u), target, true);
             return true;
         }
 
@@ -1375,7 +1376,7 @@ namespace kamite::native::packet
             constexpr uint32_t kNodeDispFlags = 0x380u; // cModelNode.dispFlags
             constexpr int32_t kKindPerNode = 0xA;     // CMODEL_KIND_PER_NODE
             constexpr uint32_t kNodeSorted = 0x4080u; // CMODEL_NODE_SORTED
-            constexpr uint32_t kFrameParity = 0x7476B0u; // D_007476B0: the frame counter (its low bit picks the half)
+            constexpr uint32_t kFrameParity = guestAddress(0x7476B0u); // D_007476B0: the frame counter (its low bit picks the half)
         }
 
         // Plain-RAM reads for a plan: each access proved plain and clear of [stackLow, stackHigh) (the bytes below the
@@ -1474,12 +1475,12 @@ namespace kamite::native::packet
         // void func_0014C5A0(cModel *self, short id): the packet of this frame's half, 0x70 bytes, into the order table
         // D_00754C80: a per-node model (drawKind 0xA) by its first mesh node's sorted flag (kind 2 with `id`, else kind 1
         // index 0xD), any other model by its own drawKind and id.
-        constexpr uint32_t kQueueModel = 0x14C5A0u;
+        constexpr uint32_t kQueueModel = guestAddress(0x14C5A0u);
         constexpr uint32_t kQueueModelFrame = 0x50u; // its frame (0x40) + 0x31A650's (0x10)
 
         // cModel_queuePacket 0x14C6B8 (b3 B, decomp src/cod/00149be8.c, matched C: the same function as 0x14C5A0, its
         // getMeshPtr call returning to 0x14C6FC) runs this with MeshRa = 0x14C6FC.
-        template <class Env, uint32_t MeshRa = 0x14C5D4u>
+        template <class Env, uint32_t MeshRa = guestAddress(0x14C5D4u)>
         bool queueModel(Env &env, R5900Context *ctx)
         {
             if (!env.atEnd)
@@ -1517,7 +1518,7 @@ namespace kamite::native::packet
                 return false;
             // 0x31A650(D_00754C80, bucket, index, start, end), its sp 0x40 below ours
             QueuePlan q;
-            if (!queuePlan(env, sp - 0x40u, 0x754C80u, static_cast<uint64_t>(bucket), static_cast<uint64_t>(index),
+            if (!queuePlan(env, sp - 0x40u, guestAddress(0x754C80u), static_cast<uint64_t>(bucket), static_cast<uint64_t>(index),
                            start, static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(end))), q))
                 return false;
             if (q.inRange &&
@@ -1735,7 +1736,7 @@ namespace kamite::native::packet
             {
                 const uint64_t a1 = e::u64(ctx, e::a1), ra = e::u64(ctx, e::ra);
                 e::setLow64(ctx, e::a1, 0u);
-                e::setS32(ctx, e::ra, 0x14D784u);
+                e::setS32(ctx, e::ra, guestAddress(0x14D784u));
                 e::setS32(ctx, e::sp, sp0 - 0x40u);
                 ctx->pc = kGetMeshPtr;
                 env.observe(kGetMeshPtr, ctx);
@@ -1986,7 +1987,7 @@ namespace kamite::native::packet
             void publishList(ListCollect &list)
             {
                 uint32_t halfOff;
-                if (!plainRam(0x7476B0u, 4u, halfOff)) // D_007476B0, the frame's half
+                if (!plainRam(guestAddress(0x7476B0u), 4u, halfOff)) // D_007476B0, the frame's half
                     return;
                 uint64_t headTag[ListCollect::kMax];
                 uint32_t heads[ListCollect::kMax], tails[ListCollect::kMax], n = 0u;
@@ -2183,14 +2184,14 @@ namespace kamite::native::packet
             tbw = 0u;
             if (psm >= 0x3Bu) // sltiu: the whole register
                 return t.ok;
-            const uint32_t target = t.u32(0x4502E0u + (static_cast<uint32_t>(psm) << 2));
+            const uint32_t target = t.u32(guestAddress(0x4502E0u) + (static_cast<uint32_t>(psm) << 2));
             const uint32_t v = width + 0x3Fu;
             const int32_t w = (static_cast<int32_t>(v) > -1 ? static_cast<int32_t>(v) : static_cast<int32_t>(width + 0x7Eu)) >> 6;
-            if (target == 0x309C54u)
+            if (target == guestAddress(0x309C54u))
                 tbw = static_cast<uint32_t>(w);
-            else if (target == 0x309C70u)
+            else if (target == guestAddress(0x309C70u))
                 tbw = static_cast<uint32_t>(w + (w & 1));
-            else if (target != 0x309C94u)
+            else if (target != guestAddress(0x309C94u))
                 return t.ok = false;
             return t.ok;
         }
@@ -2209,7 +2210,7 @@ namespace kamite::native::packet
         }
         constexpr uint32_t kTexCounters = 0x38000u; // w + 0x38000: +0x5C88 the register table, +0x78A8 the cursor,
                                                    // +0x78AA / +0x78AB the image / CLUT uploads (bytes)
-        constexpr uint32_t kTim2Formats = 0x41ED68u, kTim3Formats = 0x41ED80u, kTmFormats = 0x41ED98u;
+        constexpr uint32_t kTim2Formats = guestAddress(0x41ED68u), kTim3Formats = guestAddress(0x41ED80u), kTmFormats = guestAddress(0x41ED98u);
 
         template <class T>
         void txnBump8(T &t, uint32_t at) { t.w8(at, static_cast<uint8_t>(t.u8(at) + 1u)); }
@@ -2234,7 +2235,7 @@ namespace kamite::native::packet
 
         // func_00151990, the TIM2 loader (w, name = the file, pa / pb = the VRAM / CLUT cursors, type = the kind): its
         // pictures (+0x6 of them) from +0x10 (+0x80 when byte 5 is set), 0x30 apart.
-        constexpr uint32_t kUploadTim2 = 0x151990u, kUploadTim3 = 0x151CC0u, kUploadPack = 0x151688u, kUploadTm = 0x151FA0u;
+        constexpr uint32_t kUploadTim2 = guestAddress(0x151990u), kUploadTim3 = guestAddress(0x151CC0u), kUploadPack = guestAddress(0x151688u), kUploadTm = guestAddress(0x151FA0u);
         constexpr int kTextureLoopLimit = 4096; // pictures / entries before declining
         template <class T>
         bool txnTim2(T &t, uint32_t w, uint32_t name, uint32_t pa, uint32_t pb, uint64_t type)
@@ -2539,7 +2540,7 @@ namespace kamite::native::packet
         }
 
         // The builders and the classification as natives of their own (reached from 0x151398's original when it runs).
-        constexpr uint32_t kTextureClass = 0x151630u;
+        constexpr uint32_t kTextureClass = guestAddress(0x151630u);
         template <class Env>
         bool textureClassNative(Env &env, R5900Context *ctx)
         {
@@ -2582,7 +2583,7 @@ namespace kamite::native::packet
         // to -1 and the VRAM cursor to 0), so a texture's first lookup in a frame is always a miss.
         // The code compares the whole registers: type and name as 64-bit values (an entry's name sign-extended by its
         // lw), the sentinel -1 the same way.
-        constexpr uint32_t kTextureLookup = 0x151398u;
+        constexpr uint32_t kTextureLookup = guestAddress(0x151398u);
         constexpr uint32_t kTextureLookupFrame = 0x70u;
         constexpr int kTextureLookupLimit = 256; // entries walked before declining (each table holds 0x95)
 
@@ -2688,9 +2689,9 @@ namespace kamite::native::packet
         // isn't 0xFF: its packet word (node + 0x300, 16 per frame half) + 0x20 gets the manager's 64-bit register for
         // that texture (func_00151368: the table at D_004664A0 + 0x3DC88, by half and texture) with the TBP field
         // (bits 37-50) moved by the node's signed block offset (+0x387) and bits 35-36 = mode & 3.
-        constexpr uint32_t kMeshTextures = 0x148BD8u;
+        constexpr uint32_t kMeshTextures = guestAddress(0x148BD8u);
         constexpr uint32_t kMeshTexturesFrame = 0xB0u + kTextureLookupFrame; // its frame + 0x151398's (0x151368: none)
-        constexpr uint32_t kTextureManager = 0x4664A0u;                     // D_004664A0
+        constexpr uint32_t kTextureManager = guestAddress(0x4664A0u);                     // D_004664A0
         constexpr int kMeshTexturesLimit = 128;                             // meshes (more declines)
 
         // func_00148BD8's body on a caller's Txn (rung 3 step a: its callers, cModel_setNodeMaterial and
@@ -2840,9 +2841,9 @@ namespace kamite::native::packet
         // 0x1522C0: a TM pack's t-th picture, any other file itself), its VRAM block from the cache (func_00151398 with
         // `kind`: a miss inserts and builds), its register row (func_00151368) into the mesh's packet word + 0x20. All on
         // a Txn: a miss's builder writes what later meshes read.
-        constexpr uint32_t kNodeTextures = 0x148D30u;
-        constexpr uint32_t kRoomPack = 0x747A9Cu;          // D_00747A9C (Sys + 0x5FC)
-        constexpr uint32_t kNameT32 = 0x41EA50u, kNameTM2 = 0x41EA58u; // "T32", "TM2"
+        constexpr uint32_t kNodeTextures = guestAddress(0x148D30u);
+        constexpr uint32_t kRoomPack = guestAddress(0x747A9Cu);          // D_00747A9C (Sys + 0x5FC)
+        constexpr uint32_t kNameT32 = guestAddress(0x41EA50u), kNameTM2 = guestAddress(0x41EA58u); // "T32", "TM2"
         constexpr uint32_t kNodeTexturesWindow = 0xB0u + kTextureLookupFrame + kBuilderWindow;
         constexpr uint32_t kPackSearchLimit = 0x10000u;    // pack entries walked before declining
 
@@ -2989,7 +2990,7 @@ namespace kamite::native::packet
         // +0x400, t) per mesh; 0x02000000: SearchDataByTwoNames(+0x400, "T32", "TM2", t) per mesh. Then the row
         // (func_00151368) into the mesh's packet word + 0x20, written again with its CBP moved by the node's block offset
         // (+0x387) and bits 35-36 = mode & 3 (as func_00148BD8). On a Txn.
-        constexpr uint32_t kNodeMaterial = 0x148690u;
+        constexpr uint32_t kNodeMaterial = guestAddress(0x148690u);
         constexpr uint32_t kNodeMaterialWindow = 0xC0u + kTextureLookupFrame + kBuilderWindow;
 
         // func_00148690's body on a caller's Txn (cModel_setNodeMaterial runs it inline): kind / remap / a3 as the
@@ -3090,9 +3091,9 @@ namespace kamite::native::packet
         // D_00747AA8 set: func_00148BD8(node, self->drawPrio, D_00747AA8, 0), else func_00148D30(node, self->drawPrio).
         // Both run their callee's body inline on one Txn (the callee's own natives' bodies), one jal charged for it.
         // Their callers (cModel_Tag_set_rate) ignore v0: void on the relaxed bar.
-        constexpr uint32_t kSetNodeMaterial = 0x14B4D0u;
-        constexpr uint32_t kForwardAttack = 0x14B5D8u;
-        constexpr uint32_t kSpecialPass = 0x747AA8u; // D_00747AA8: the special pass's texture name
+        constexpr uint32_t kSetNodeMaterial = guestAddress(0x14B4D0u);
+        constexpr uint32_t kForwardAttack = guestAddress(0x14B5D8u);
+        constexpr uint32_t kSpecialPass = guestAddress(0x747AA8u); // D_00747AA8: the special pass's texture name
         constexpr uint32_t kModelTint = 0x24Cu;      // cModel.tint.w (the tint's alpha)
         constexpr uint32_t kModelDrawPrio = 0x2C4u, kModelTexFlags = 0x254u, kModelTexSlot = 0x2D4u;
         constexpr uint32_t kNodeAlpha = 0x20000000u, kNodeSpecial = 0x40000000u; // CMODEL_NODE_ALPHA / _SPECIAL
@@ -3212,10 +3213,10 @@ namespace kamite::native::packet
         // row is (uvScroll u, v, 0, 1) (CopyMatrix then UnitMatrix then the row), the GS table's two tags (func_00155C68),
         // the node's own packet word (+0x90 of this half's packet), an end; queued like func_0014C5A0 with the node's
         // flags. vf0 must be (0, 0, 0, 1) (UnitMatrix builds from it).
-        constexpr uint32_t kScrollPacket = 0x14B9A0u;
+        constexpr uint32_t kScrollPacket = guestAddress(0x14B9A0u);
         constexpr uint32_t kScrollPacketFrame = 0xD0u + 0x10u; // its frame + 0x31A650's (the other callees: leaves)
-        constexpr uint32_t kGsTagTable = 0x4A5D80u;            // D_004A5D80: {w0, w1} per GS table entry
-        constexpr uint32_t kFrameAllocator = 0x566E10u;         // D_00566E10: the frame's bump pointer
+        constexpr uint32_t kGsTagTable = guestAddress(0x4A5D80u);            // D_004A5D80: {w0, w1} per GS table entry
+        constexpr uint32_t kFrameAllocator = guestAddress(0x566E10u);         // D_00566E10: the frame's bump pointer
         constexpr uint32_t kObjFlags = 0x250u;                  // cModel.objFlags
         constexpr uint32_t kLate = 0x2000u;                     // CMODEL_F_LATE
 
@@ -3267,7 +3268,7 @@ namespace kamite::native::packet
             const uint32_t cur = rd.u32(kFrameAllocator);
             rd.log = reads;
             const uint32_t next = cur + 0x120u;
-            const uint32_t limit = 0x506E10u + (rd.u32(model::kFrameParity) & 1u) * 0x60000u;
+            const uint32_t limit = guestAddress(0x506E10u) + (rd.u32(model::kFrameParity) & 1u) * 0x60000u;
             const bool full = limit < next;
             const uint32_t pkt = full ? 0u : cur;
             uint32_t slotAt, allocAt;
@@ -3291,17 +3292,17 @@ namespace kamite::native::packet
                 put64(0x00u, 0x1000000Du);
                 put32(0x18u, 0x01000404u);
                 put32(0x1Cu, 0x6C0C00C8u);
-                copy16(0x20u, 0x3BD860u);
-                copy16(0x30u, 0x3BD870u);
-                copy16(0x40u, 0x3BD870u);
-                copy16(0x50u, 0x3BD880u);
-                copy16(0x60u, 0x3BD880u);
-                copy16(0x70u, 0x3BD880u);
-                copy16(0x80u, 0x3BD880u);
-                copy16(0x90u, 0x3BD890u);
+                copy16(0x20u, guestAddress(0x3BD860u));
+                copy16(0x30u, guestAddress(0x3BD870u));
+                copy16(0x40u, guestAddress(0x3BD870u));
+                copy16(0x50u, guestAddress(0x3BD880u));
+                copy16(0x60u, guestAddress(0x3BD880u));
+                copy16(0x70u, guestAddress(0x3BD880u));
+                copy16(0x80u, guestAddress(0x3BD880u));
+                copy16(0x90u, guestAddress(0x3BD890u));
                 put32(0x3Cu, 0x437F0000u); // 255.0f
                 for (uint32_t k = 0; k < 64u; k += 4u) // CopyMatrix(m, D_004A6940) reads it (UnitMatrix overwrites m)
-                    (void)rd.u32(0x4A6940u + k);
+                    (void)rd.u32(guestAddress(0x4A6940u) + k);
                 put32(0xA0u, 0x3F800000u); // UnitMatrix(m): m = pkt + 0xA0
                 put32(0xB4u, 0x3F800000u);
                 put32(0xC8u, 0x3F800000u);
@@ -3328,7 +3329,7 @@ namespace kamite::native::packet
                 }
                 const uint32_t last = pkt + 0x110u;
                 if (!rd.ok || !plainRam(pkt, 0x120u, pktAt) || last == 0u ||
-                    !queuePlan(env, sp - 0xD0u, 0x754C80u, static_cast<uint64_t>(bucket), static_cast<uint64_t>(index),
+                    !queuePlan(env, sp - 0xD0u, guestAddress(0x754C80u), static_cast<uint64_t>(bucket), static_cast<uint64_t>(index),
                                pkt, static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(last))), q))
                     return false;
                 if (e::overlaps(pktAt, 0x120u, stackTop, window))
@@ -3426,9 +3427,9 @@ namespace kamite::native::packet
         // is the recompiled ops' under the default float rules, declining any op the host can't do exactly there (a
         // result at or past FLT_MAX - 1 ulp, a divisor outside exponents 1-254). Void (the caller's next call overwrites
         // v0); f20 untouched (the original saves and restores it).
-        constexpr uint32_t kNodeLighting = 0x154240u;
-        constexpr uint32_t kLightSet = 0x604700u;      // the world light object (func_002D7E50 / 2D8008 / 2D8070's a0)
-        constexpr uint32_t kViewPointer = 0x5CAFF0u;   // D_005CAFF0: the camera (+0x210 the eye)
+        constexpr uint32_t kNodeLighting = guestAddress(0x154240u);
+        constexpr uint32_t kLightSet = guestAddress(0x604700u);      // the world light object (func_002D7E50 / 2D8008 / 2D8070's a0)
+        constexpr uint32_t kViewPointer = guestAddress(0x5CAFF0u);   // D_005CAFF0: the camera (+0x210 the eye)
         // its frame (0x120) + func_002D7E50's (0x50) + sceVu0NormalLightMatrix's (0x60): the deepest chain
         constexpr uint32_t kNodeLightingWindow = 0x120u + 0x50u + 0x60u;
 
@@ -3798,7 +3799,7 @@ namespace kamite::native::packet
             // the colour (its frame's sp+0..0xC)
             const Vec4 colour = nodeColour(t, x, self, node);
             const float w = bitsFloat(laneBits<3>(colour));
-            constexpr uint32_t kFixedRow = 0x3BD880u, kFixedLast = 0x3BD890u, kFixedAlt = 0x3BD870u;
+            constexpr uint32_t kFixedRow = guestAddress(0x3BD880u), kFixedLast = guestAddress(0x3BD890u), kFixedAlt = guestAddress(0x3BD870u);
 
             if (flags & 0x800000u)
             {
@@ -3879,13 +3880,13 @@ namespace kamite::native::packet
                 env.call(); // sceVu0CopyMatrix(block +0x90, D_004A6940)
                 Vec4 m[4];
                 for (uint32_t r = 0; r < 4u; ++r)
-                    m[r] = txnQuad(t, 0x4A6940u + 0x10u * r);
+                    m[r] = txnQuad(t, guestAddress(0x4A6940u) + 0x10u * r);
                 for (uint32_t r = 0; r < 4u; ++r)
                     txnStoreQuad(t, block + 0x90u + 0x10u * r, m[r]);
             }
 
             const uint32_t packetSlot = self + model::kPacket + half * 4u;
-            if ((t.u32(node + 0x380u) & 0x200000u) || (t.u32(0x747A2Cu) & 0x1000u))
+            if ((t.u32(node + 0x380u) & 0x200000u) || (t.u32(guestAddress(0x747A2Cu)) & 0x1000u))
             {
                 t.writeExtra(t.u32(packetSlot) + 0x30u, 0u);
                 t.w32(block + 0x2Cu, 0x437F0000u);
@@ -3945,7 +3946,7 @@ namespace kamite::native::packet
         // |x| <= 0x4016CBE3 (< 3pi/4): rem_pio2f's n = +-1 path, then __kernel_tanf(y0, y1, -1). Past that (rem_pio2f's
         // medium / huge paths, kernel_rem_pio2f, x - x past FLT_MAX) the native declines: tanf's callers pass half a field
         // of view in radians, so that is a FOV of 270 degrees and up. T[0..12] are read from the ELF's table at 0x45EFF0.
-        constexpr uint32_t kTanf = 0x3A1AE8u, kTanTable = 0x45EFF0u;
+        constexpr uint32_t kTanf = guestAddress(0x3A1AE8u), kTanTable = guestAddress(0x45EFF0u);
         struct TanTable
         {
             float t[13];
@@ -4085,7 +4086,7 @@ namespace kamite::native::packet
         // m = Unit with [0][0] = [1][1] = scrz, [2][2] = [3][3] = 0, [2][3] = [3][2] = 1; tmp (its frame) = Unit with
         // [0][0] = ax, [1][1] = ay, [2][2] = A, [3] = (cx, cy, B, 1); MulMatrix(m, tmp, m). Calls: UnitMatrix x2, MulMatrix
         // (its three back-edges). Void; f20-f26 / s0 / ra saved and restored (untouched here).
-        constexpr uint32_t kViewScreen = 0x30AA40u;
+        constexpr uint32_t kViewScreen = guestAddress(0x30AA40u);
         struct Matrix
         {
             Vec4 r[4];
@@ -4174,7 +4175,7 @@ namespace kamite::native::packet
         // Unit with row 3's xyz = node +0xC0..C8. n = 0 (the do-while would run 2^32 times) declines.
         // Everything is read before anything is written: the native declines when a write would land on anything read
         // (or on another write, or the stack window), so the original's order of loads and stores can't show. Void.
-        constexpr uint32_t kModelMatrices = 0x14C7E8u;
+        constexpr uint32_t kModelMatrices = guestAddress(0x14C7E8u);
         // its frame (0x2C0) + the deepest callee chain (CameraMatrix 0xB0, tanf 0x20 + rem_pio2f 0x50 + kernel_tanf 0x10,
         // ViewScreenMatrix 0xA0, func_001503B8 0x50 + MtxMultiply 0x10): 0x100 covers each
         constexpr uint32_t kModelMatricesWindow = 0x2C0u + 0x100u;
@@ -4274,8 +4275,8 @@ namespace kamite::native::packet
                 return false;
             std::memcpy(tt.t, env.at(tableOff, 52u), 52u);
             const float fov = rd.f32(cam + 592u);
-            const float f1190 = rd.f32(0x3C1190u), f6b88 = rd.f32(0x586B88u);
-            const int32_t i1180 = static_cast<int32_t>(rd.u32(0x3C1180u));
+            const float f1190 = rd.f32(guestAddress(0x3C1190u)), f6b88 = rd.f32(guestAddress(0x586B88u));
+            const int32_t i1180 = static_cast<int32_t>(rd.u32(guestAddress(0x3C1180u)));
             const float cxIn = rd.f32(self + 304u), cyIn = rd.f32(self + 308u);
             if (!rd.ok || i1180 >= (1 << 24) || i1180 <= -(1 << 24))
                 return false;
@@ -4316,7 +4317,7 @@ namespace kamite::native::packet
             MatricesReads<Env> rd{env, stackLow, window};
             ExactOps x;
             int calls = 0, backs = 0;
-            const uint32_t idx = rd.u32(0x7476B0u) & 1u;
+            const uint32_t idx = rd.u32(guestAddress(0x7476B0u)) & 1u;
             const uint32_t buf = rd.u32(self + 552u + 4u * idx);
             const uint32_t cam = rd.u32(kViewPointer);
             Matrix view = rd.rows(cam);      // buf+16
@@ -4326,7 +4327,7 @@ namespace kamite::native::packet
             calls += 3;
             if (flags & 0x2000u)
             {
-                second = rd.rows(0x4A6900u);
+                second = rd.rows(guestAddress(0x4A6900u));
                 calls += 1;
             }
             if (!rd.ok)
@@ -4606,7 +4607,7 @@ namespace kamite::native::packet
             void bytes(uint32_t off, const void *p, uint32_t n) { t.putOffset(off, n, p); }
         };
 
-        constexpr uint32_t kTagSetRate = 0x14AC90u;
+        constexpr uint32_t kTagSetRate = guestAddress(0x14AC90u);
         constexpr uint32_t kTagFrame = 0xB0u;
         constexpr uint32_t kBoxTestWindow = 0x140u + 0x10u; // func_001F8DF8's frame + MtxCopy's (ApplyMatrix, CopyMatrix: none)
         // its frame + the deepest callee's window (func_0014C7E8's)
@@ -4614,8 +4615,8 @@ namespace kamite::native::packet
             kTagFrame + std::max({kModelMatricesWindow, kNodeCallerWindow, kNodeLightingWindow, kScrollPacketFrame,
                                   kBoxTestWindow, kQueueModelFrame, 0x40u /* ForwardNodeUpdate */, 0x10u /* the queue */});
         constexpr int kTagNodeLimit = 256; // nodes walked per list before declining (a cyclic list: the original spins)
-        constexpr uint32_t kLightThresholds = 0x604700u; // the light set: +0x14 / +0x68 / +0x1C / +0x24 the box test's f12
-        constexpr uint32_t kFrameBuffer = 0x3C1180u;      // D_003C1180: the frame's width (FRAME_1's FBW = it / 64)
+        constexpr uint32_t kLightThresholds = guestAddress(0x604700u); // the light set: +0x14 / +0x68 / +0x1C / +0x24 the box test's f12
+        constexpr uint32_t kFrameBuffer = guestAddress(0x3C1180u);      // D_003C1180: the frame's width (FRAME_1's FBW = it / 64)
 
         // no_lod (model_detail.h) where its hook km_no_lod sits, the entry: a far flag is cleared when the model has a near
         // mesh. The hook's own reads (address & PS2_RAM_MASK, 0 past the end), before anything else runs.
@@ -4726,7 +4727,7 @@ namespace kamite::native::packet
         {
             const uint32_t half = t.u32(model::kFrameParity) & 1u;
             const uint32_t cur = t.u32(kFrameAllocator), next = cur + size;
-            if (half * 0x60000u + 0x506E10u < next)
+            if (half * 0x60000u + guestAddress(0x506E10u) < next)
                 return 0u;
             t.w32(kFrameAllocator, next);
             return cur;
@@ -4807,7 +4808,7 @@ namespace kamite::native::packet
         // func_0014C5A0(self, id) on the Journal (its own native plans first; here the writes are already in order)
         template <class Env>
         void queueModelBody(Journal<Env> &t, R5900Context *ctx, uint32_t self, int64_t id, uint32_t sp,
-                            uint32_t meshRa = 0x14C5D4u)
+                            uint32_t meshRa = guestAddress(0x14C5D4u))
         {
             const uint32_t parity = t.u32(model::kFrameParity) & 1u;
             t.env.call(); // jal cModel_getMeshPtr
@@ -4883,13 +4884,13 @@ namespace kamite::native::packet
                 if (forward)
                 {
                     env.call(); // its jal cModel_getMeshPtr
-                    observeMeshPtr(env, ctx, 0x14D78Cu, inner - 0x40u);
+                    observeMeshPtr(env, ctx, guestAddress(0x14D78Cu), inner - 0x40u);
                 }
                 else
                 {
-                    observeMeshPtr(env, ctx, 0x14ADA4u, inner);
+                    observeMeshPtr(env, ctx, guestAddress(0x14ADA4u), inner);
                     env.call();
-                    observeMeshPtr(env, ctx, 0x14ADBCu, inner);
+                    observeMeshPtr(env, ctx, guestAddress(0x14ADBCu), inner);
                 }
                 const uint64_t value = (count << 4) | (forward ? 0x5000Du : 0x5100Du);
                 uint32_t node = t.u32(self + model::kMeshHead);
@@ -4913,7 +4914,7 @@ namespace kamite::native::packet
 
             // func_00154240 per node not hidden: the lighting blocks
             env.call();
-            observeMeshPtr(env, ctx, 0x14AE20u, inner);
+            observeMeshPtr(env, ctx, guestAddress(0x14AE20u), inner);
             {
                 uint32_t node = t.u32(self + model::kMeshHead);
                 for (int n = 0; node != 0u; ++n)
@@ -4942,7 +4943,7 @@ namespace kamite::native::packet
 
             // the main pass: per node drawn, the box test, the materials, the layer's tags, the node's packet queued
             env.call();
-            observeMeshPtr(env, ctx, 0x14AE78u, inner);
+            observeMeshPtr(env, ctx, guestAddress(0x14AE78u), inner);
             {
                 uint32_t last = 0u;      // the last node tagged (s3) and its layer (s6)
                 uint64_t lastLayer = 0u;
@@ -5037,14 +5038,14 @@ namespace kamite::native::packet
                 t.w64(first + 0x28u, 0x4Cu);
                 t.w64(first + 0x20u, frame1);
                 env.call(); // jal cModel_getMeshPtr
-                observeMeshPtr(env, ctx, 0x14B11Cu, inner);
+                observeMeshPtr(env, ctx, guestAddress(0x14B11Cu), inner);
                 {
                     const uint32_t head = t.u32(self + model::kMeshHead);
                     queueByKind(t, self, t.u32(head + model::kNodeDispFlags), id, first, 0u); // 0x31A600
                 }
 
                 env.call(); // jal cModel_getMeshPtr
-                observeMeshPtr(env, ctx, 0x14B18Cu, inner);
+                observeMeshPtr(env, ctx, guestAddress(0x14B18Cu), inner);
                 uint32_t node = t.u32(self + model::kMeshHead);
                 for (int n = 0; node != 0u; ++n)
                 {
@@ -5093,7 +5094,7 @@ namespace kamite::native::packet
                 t.w32(second + 0x88u, 0u);
                 t.w32(second + 0x8Cu, 0u);
                 env.call(); // jal cModel_getMeshPtr
-                observeMeshPtr(env, ctx, 0x14B37Cu, inner);
+                observeMeshPtr(env, ctx, guestAddress(0x14B37Cu), inner);
                 const uint32_t head = t.u32(self + model::kMeshHead);
                 queueByKind(t, self, t.u32(head + model::kNodeDispFlags), id, second, second + 0x80u);
             }
@@ -5278,7 +5279,7 @@ namespace kamite::native::packet
         // every product times M: +0x10 = (V x C) x M, +0x50 = (P x C) x M, +0x110 = Q (the first products are dead then:
         // not computed). Reads first, then the writes (declined when a write would land on a read, so the original's
         // order of loads and stores can't show). A model without meshes declines (the original reads address 0x414).
-        constexpr uint32_t kScrMatrices = 0x14D0E8u;
+        constexpr uint32_t kScrMatrices = guestAddress(0x14D0E8u);
         constexpr uint32_t kScrMatricesFrame = 0x2C0u; // the same deepest callee chain as 0x14C7E8: kModelMatricesWindow
 
         template <class Env, class Put>
@@ -5298,8 +5299,8 @@ namespace kamite::native::packet
             const uint32_t flags = rd.u32(self + kObjFlags);
             const Matrix m = rd.rows(self + 0x80u);
             const Matrix camRows = rd.rows(cam);
-            const Matrix g = rd.rows(0x4A6900u);
-            const Matrix h = rd.rows(0x4A6940u);
+            const Matrix g = rd.rows(guestAddress(0x4A6900u));
+            const Matrix h = rd.rows(guestAddress(0x4A6940u));
             if (!rd.ok)
                 return false;
             Matrix out10, out50, out110 = h;
@@ -5374,7 +5375,7 @@ namespace kamite::native::packet
                                      std::memcpy(pending.bytes[pending.count++], bytes, size);
                                  }))
                 return false;
-            observeMeshPtr(env, ctx, 0x14D160u, sp - kScrMatricesFrame);
+            observeMeshPtr(env, ctx, guestAddress(0x14D160u), sp - kScrMatricesFrame);
             for (int i = 0; i < pending.count; ++i)
                 std::memcpy(env.at(pending.at[i], pending.size[i]), pending.bytes[i], pending.size[i]);
             returnToCaller(ctx);
@@ -5392,10 +5393,10 @@ namespace kamite::native::packet
         // 0x20000 / 2 / 0x40000 / 0x10000000 picks a light-set range and colour (fogPair), none: func_002D81A0; 1 / 2:
         // D_003C3D28 / 3D30's colour with D_003C3D20 / 24's range (fogFixed). Writes: the block and one word of the
         // model's packet (+0x30): a BlockTxn. Void.
-        constexpr uint32_t kScrLighting = 0x153B00u;
+        constexpr uint32_t kScrLighting = guestAddress(0x153B00u);
         // its frame (0x90) + func_002D7E50's (0x50) + sceVu0NormalLightMatrix's (0x60): the deepest chain
         constexpr uint32_t kScrLightingWindow = 0x90u + 0x50u + 0x60u;
-        constexpr uint32_t kFixedFogNear = 0x3C3D20u, kFixedFogFar = 0x3C3D24u; // D_003C3D20 / 24
+        constexpr uint32_t kFixedFogNear = guestAddress(0x3C3D20u), kFixedFogFar = guestAddress(0x3C3D24u); // D_003C3D20 / 24
 
         // func_002D81A0's range part, also fogFixed's: +out1C = (near / (far - near) + 1) * 255, then (both read again)
         // +out2C = -255 / (far - near)
@@ -5468,10 +5469,10 @@ namespace kamite::native::packet
             const uint32_t block = node + 0x160u + half * 0xD0u;
             t.setBlock(block);
             env.call(); // sceVu0CopyMatrix(block +0x90, D_004A6940)
-            txnCopyMatrix(t, 0x4A6940u, block + 0x90u);
+            txnCopyMatrix(t, guestAddress(0x4A6940u), block + 0x90u);
             const Vec4 colour = nodeColour(t, x, self, node);
 
-            if ((t.u32(node + model::kNodeDispFlags) & 0x800000u) || (t.u32(0x747A38u) & 0x800u))
+            if ((t.u32(node + model::kNodeDispFlags) & 0x800000u) || (t.u32(guestAddress(0x747A38u)) & 0x800u))
                 txnPut4(t, colour, block + 0x80u);
             else if (t.u32(self + kObjFlags) & 0x800000u)
                 light2D7E50(t, x, self, block, colour);
@@ -5503,7 +5504,7 @@ namespace kamite::native::packet
             if (fog == 0u)
             {
                 const uint32_t f = t.u32(node + model::kNodeDispFlags);
-                if ((f & 0x200000u) || (t.u32(0x747A2Cu) & 0x1000u))
+                if ((f & 0x200000u) || (t.u32(guestAddress(0x747A2Cu)) & 0x1000u))
                 {
                     t.w32(block + 0x1Cu, 0xC43F3FFFu);
                     t.w32(block + 0x2Cu, 0x4F3663E6u);
@@ -5526,9 +5527,9 @@ namespace kamite::native::packet
             else
             {
                 if (fog == 1u)
-                    fogFixed(t, x, self, block, half, 0x3C3D28u);
+                    fogFixed(t, x, self, block, half, guestAddress(0x3C3D28u));
                 if (t.u8(self + 0x2BDu) == 2u) // read again (its delay slot / after the 1 case)
-                    fogFixed(t, x, self, block, half, 0x3C3D30u);
+                    fogFixed(t, x, self, block, half, guestAddress(0x3C3D30u));
             }
             return t.ok && x.ok;
         }
@@ -5551,7 +5552,7 @@ namespace kamite::native::packet
         }
 
         // ---- func_002D81A0(set, out, colourOut): the light set's fog colour and range (unmatched at 59fb572) --------
-        constexpr uint32_t kFogLinear = 0x2D81A0u;
+        constexpr uint32_t kFogLinear = guestAddress(0x2D81A0u);
         template <class Env>
         bool fogNative(Env &env, R5900Context *ctx)
         {
@@ -5574,7 +5575,7 @@ namespace kamite::native::packet
         // else 0xE for a CMODEL_NODE_BACK node (dispFlags 0x1000000), 0xA otherwise; 0x14 for a CMODEL_F_LATE model; 0x1E
         // when the node blends (CMODEL_NODE_ALPHA) and cModel_alpha is 1.0; 0x22 for a CMODEL_MESH_SPECIAL mesh in the
         // special pass (D_00747AA8). Reads only; false: the alpha outside the host's exact range (modelAlphaOne).
-        constexpr uint32_t kMeshLayer = 0x14BEF8u;
+        constexpr uint32_t kMeshLayer = guestAddress(0x14BEF8u);
         template <class T>
         bool meshLayerBody(T &t, uint32_t self, uint32_t node, uint32_t &layer)
         {
@@ -5619,7 +5620,7 @@ namespace kamite::native::packet
         // void func_0014B810(cModel *self, cModelNode *node, short id): the packet node + 0xB0 half (tail +0xA0) into the
         // order table D_00754C80 by func_0014C5A0's rule (queueByKind): a per-node model by the node's sorted flag (kind
         // 2 with id, else kind 1 index 0xD), any other model by its drawKind and id.
-        constexpr uint32_t kNodeQueue = 0x14B810u;
+        constexpr uint32_t kNodeQueue = guestAddress(0x14B810u);
         constexpr uint32_t kNodeQueueFrame = 0x20u; // its frame (0x10) + 0x31A650's (0x10)
         template <class Env>
         bool nodeQueue(Env &env, R5900Context *ctx)
@@ -5644,18 +5645,18 @@ namespace kamite::native::packet
                 const bool sorted = (flags & model::kNodeSorted) != 0u;
                 bucket = sorted ? 2 : 1;
                 index = sorted ? id : 0xD;
-                site = sorted ? 0x14B88Cu : 0x14B8CCu;
+                site = sorted ? guestAddress(0x14B88Cu) : guestAddress(0x14B8CCu);
             }
             else
             {
                 bucket = kind;
                 index = rd.s16(self + model::kId);
-                site = 0x14B90Cu;
+                site = guestAddress(0x14B90Cu);
             }
             if (!rd.ok || tail == 0u) // tail 0 takes 0x31A600 (a packet at -0xA0): never in practice, the original runs
                 return false;
             QueuePlan q;
-            if (!queuePlan(env, sp - 0x10u, 0x754C80u, static_cast<uint64_t>(bucket), static_cast<uint64_t>(index), packet,
+            if (!queuePlan(env, sp - 0x10u, guestAddress(0x754C80u), static_cast<uint64_t>(bucket), static_cast<uint64_t>(index), packet,
                            static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(tail))), q))
                 return false;
             if (q.inRange &&
@@ -5685,7 +5686,7 @@ namespace kamite::native::packet
         // objFlags (read again) 0x400000, cModel_nodeLayer, func_00155AE8(node, layer | 0x80000000, half), the previous
         // node's func_00155AE8 on a layer change, func_0014B810; the last node's func_00155AE8; cModel_queuePacket. Every
         // callee's body inline on one Journal, as cModel_Tag_set_rate's; no_lod (km_no_lod at its entry) carried.
-        constexpr uint32_t kTagSetScr = 0x14AAB8u;
+        constexpr uint32_t kTagSetScr = guestAddress(0x14AAB8u);
         constexpr uint32_t kScrTagFrame = 0xA0u;
         constexpr uint32_t kScrTagWindow =
             kScrTagFrame + std::max({kModelMatricesWindow, kScrLightingWindow, kNodeCallerWindow, kQueueModelFrame,
@@ -5721,7 +5722,7 @@ namespace kamite::native::packet
 
             // func_0014D0E8: the model's matrices (its getMeshPtr's observers first: that call comes before its writes)
             env.call();
-            observeMeshPtr(env, ctx, 0x14D160u, inner - kScrMatricesFrame);
+            observeMeshPtr(env, ctx, guestAddress(0x14D160u), inner - kScrMatricesFrame);
             if (!scrMatricesBody(env, self, stackLow, kScrTagWindow,
                                  [&t](uint32_t off, uint32_t size, const uint8_t *bytes) { t.putOffset(off, size, bytes); }) ||
                 !t.ok)
@@ -5729,7 +5730,7 @@ namespace kamite::native::packet
 
             // func_00153B00 for every mesh (it skips hidden ones itself)
             env.call(); // jal cModel_getMeshPtr
-            observeMeshPtr(env, ctx, 0x14AB0Cu, inner);
+            observeMeshPtr(env, ctx, guestAddress(0x14AB0Cu), inner);
             {
                 uint32_t node = t.u32(self + model::kMeshHead);
                 for (int n = 0; node != 0u; ++n)
@@ -5753,7 +5754,7 @@ namespace kamite::native::packet
 
             // the main pass
             env.call(); // jal cModel_getMeshPtr
-            observeMeshPtr(env, ctx, 0x14AB5Cu, inner);
+            observeMeshPtr(env, ctx, guestAddress(0x14AB5Cu), inner);
             uint32_t last = 0u; // the last node tagged (s3) and its layer (s4)
             uint64_t lastLayer = 0u;
             {
@@ -5817,7 +5818,7 @@ namespace kamite::native::packet
 
             // cModel_queuePacket(self, id): the model's own packet
             env.call();
-            queueModelBody(t, ctx, self, id, inner, 0x14C6FCu);
+            queueModelBody(t, ctx, self, id, inner, guestAddress(0x14C6FCu));
             if (listing)
             {
                 const uint32_t start = t.u32(self + model::kPacket + half * 4u);
@@ -5836,7 +5837,7 @@ namespace kamite::native::packet
                 // writers' marks decide what is read in place
                 if (t.ok)
                 {
-                    draw_list::g_queueCaller = 0x14AC30u; // (dev report: Tag_set_scr's queue)
+                    draw_list::g_queueCaller = guestAddress(0x14AC30u); // (dev report: Tag_set_scr's queue)
                     draw_list::listPackets(half, list.head, list.tail, headTag, list.count, draw_list::Source::Queue);
                 }
             }
@@ -5968,8 +5969,8 @@ namespace kamite::native::packet
         addReadable("cModel_nodeLayer", kMeshLayer, true, &meshLayer<RealEnv>, &meshLayer<ShadowEnv>,
                     NativeFunction::kReturnsV0);
         addReadable("func_0014B810", kNodeQueue, true, &nodeQueue<RealEnv>, &nodeQueue<ShadowEnv>, 0u);
-        addReadable("cModel_queuePacket", 0x14C6B8u, true, &queueModel<RealEnv, 0x14C6FCu>,
-                    &queueModel<ShadowEnv, 0x14C6FCu>, 0u);
+        addReadable("cModel_queuePacket", guestAddress(0x14C6B8u), true, &queueModel<RealEnv, guestAddress(0x14C6FCu)>,
+                    &queueModel<ShadowEnv, guestAddress(0x14C6FCu)>, 0u);
         // b3 B's fused item: cModel_Tag_set_scr, its whole subtree inline on a Journal. Proven by K's Twice of abb760a
         // (21:58 build: 1.74M calls, 0 mismatches; promoted): checked.
         {

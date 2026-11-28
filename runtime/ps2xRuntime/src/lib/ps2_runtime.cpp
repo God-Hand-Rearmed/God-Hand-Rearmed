@@ -247,7 +247,7 @@ namespace ps2_host_display
     // The FPS Counter's line (fpsCounter() above). Once per second:
     // - Game: game frames (main-loop iterations reported by the port);
     // - Screen: host presents (PCSX2's GS: its presents on the GS thread);
-    // - Speed: emulated vsync fields per second vs 59.94 (NTSC);
+    // - Speed: emulated vsync fields per second relative to the active video mode;
     // - worst frame: the longest game-frame interval of the last second (hitches the averages hide).
     struct FpsOverlay
     {
@@ -260,7 +260,7 @@ namespace ps2_host_display
         double worstPresentMs = 0.0;
         std::string text = "FPS ...";
 
-        void present(uint64_t field)
+        void present(uint64_t field, std::chrono::microseconds fieldPeriod)
         {
             const auto now = std::chrono::steady_clock::now();
             lastPresent = now;
@@ -271,6 +271,7 @@ namespace ps2_host_display
             const uint64_t frames = gameFrames.load(std::memory_order_relaxed);
             worstPresentMs = static_cast<double>(worstGameFrameUs.exchange(0, std::memory_order_relaxed)) / 1000.0;
             const double fields = static_cast<double>(field - startFields) / seconds;
+            const double speed = 100.0 * fields * std::chrono::duration<double>(fieldPeriod).count();
             // With PCSX2's GS the screen is its presents on the GS thread, not this loop's.
             if (GSPcsx2Backend::Active())
             {
@@ -280,7 +281,7 @@ namespace ps2_host_display
             }
             char line[160];
             std::snprintf(line, sizeof(line), "Game %.0f FPS | Screen %.0f | Speed %.0f%% | worst frame %.0f ms",
-                          static_cast<double>(frames - startFrames) / seconds, presents / seconds, 100.0 * fields / 59.94,
+                          static_cast<double>(frames - startFrames) / seconds, presents / seconds, speed,
                           worstPresentMs);
             text = line;
             {
@@ -3663,7 +3664,7 @@ void PS2Runtime::run()
 #endif
         // The image shown: the GS thread's shared-present sequence, or (copy path) the field it was uploaded for.
         ps2_host_display::notePresent(eeScheduler().currentVSyncTick(), shared ? sharedFrame.sequence : eeScheduler().currentVSyncTick());
-        fpsOverlay.present(eeScheduler().currentVSyncTick());
+        fpsOverlay.present(eeScheduler().currentVSyncTick(), eeScheduler().vblankPeriod());
         if (tracingFrames)
         {
             const auto now = PresentClock::now();

@@ -6,6 +6,7 @@
 //
 // Values only: every offset below is the one the port used as a literal before (asserted at the end), so code that
 // switches to these names behaves exactly as before.
+#include "kamite/guest_address.h"
 #include <cstdint>
 
 namespace kamite::game
@@ -13,7 +14,7 @@ namespace kamite::game
     // GameWork, the game work block D_007474A0 (gameWork.h).
     namespace GameWork
     {
-        inline constexpr uint32_t kAddress = 0x7474A0u;
+        inline constexpr uint32_t kAddress = guestAddress(0x7474A0u);
         // The pad words func_0031A808 fills (ours; the decomp names only 0x08, padBtn): the raw button word held,
         // last frame's, the bits pressed this frame ((held ^ previous) & held) and released.
         inline constexpr uint32_t kPadHeld = 0x00u;
@@ -169,7 +170,7 @@ namespace kamite::game
     // cSubScr, the sub screen manager (cSubScr.h); D_003BD930 points at the one instance.
     namespace SubScr
     {
-        inline constexpr uint32_t kPointer = 0x3BD930u; // D_003BD930
+        inline constexpr uint32_t kPointer = guestAddress(0x3BD930u); // D_003BD930
         inline constexpr uint32_t kKind = 0x48u;        // the open screen, -1 when closed
         inline constexpr uint32_t kOpen = 0x50u;        // short open
         inline constexpr uint32_t kStack = 0xEE8u;      // int[11]: the kinds opened, outermost first (cSubScr_SubScrOn
@@ -181,7 +182,7 @@ namespace kamite::game
     // cMessDrawFont, the message text drawer (cMessDrawFont.h); D_005E7510 is the one the text entries draw with.
     namespace MessDrawFont
     {
-        inline constexpr uint32_t kInstance = 0x5E7510u;
+        inline constexpr uint32_t kInstance = guestAddress(0x5E7510u);
         inline constexpr uint32_t kCharGapX = 0x2Cu;  // decomp: unk2C[0]; ours: letter spacing (times zoomX)
         inline constexpr uint32_t kCharGapY = 0x30u;  // decomp: unk2C[1]; ours: line spacing (times zoomY)
         inline constexpr uint32_t kZoomX = 0x44u;     // decomp: zoomX
@@ -201,16 +202,16 @@ namespace kamite::game
     }
 
     // The literals the port used before these names (behaviour is unchanged by construction).
-    static_assert(GameWork::address(GameWork::kVblankDivider) == 0x747A09u);
-    static_assert(GameWork::address(GameWork::kLanguage) == 0x747A0Cu);
-    static_assert(GameWork::address(GameWork::kSaveFlags) == 0x747A28u);
-    static_assert(GameWork::address(GameWork::kDebugFlags) == 0x747A34u);
-    static_assert(GameWork::address(GameWork::kFlags5D8) == 0x747A78u);
-    static_assert(GameWork::address(GameWork::kFlags5E4) == 0x747A84u);
-    static_assert(GameWork::address(GameWork::kFlagsDsp) == 0x747A80u);
-    static_assert(GameWork::address(GameWork::kRoomJumpTable) == 0x747A44u);
+    static_assert(GameWork::address(GameWork::kVblankDivider) == guestAddress(0x747A09u));
+    static_assert(GameWork::address(GameWork::kLanguage) == guestAddress(0x747A0Cu));
+    static_assert(GameWork::address(GameWork::kSaveFlags) == guestAddress(0x747A28u));
+    static_assert(GameWork::address(GameWork::kDebugFlags) == guestAddress(0x747A34u));
+    static_assert(GameWork::address(GameWork::kFlags5D8) == guestAddress(0x747A78u));
+    static_assert(GameWork::address(GameWork::kFlags5E4) == guestAddress(0x747A84u));
+    static_assert(GameWork::address(GameWork::kFlagsDsp) == guestAddress(0x747A80u));
+    static_assert(GameWork::address(GameWork::kRoomJumpTable) == guestAddress(0x747A44u));
     static_assert(kFlags5D8PlayerOff == 0xC0000000u && kFlags5D8KeyStop == 0x02000000u);
-    static_assert(GameWork::address(GameWork::kPlayerObj) == 0x747A94u);
-    static_assert(GameWork::address(GameWork::kLangData) == 0x7479F8u);
-    static_assert(GameWork::address(0x10u) == 0x7474B0u);
+    static_assert(GameWork::address(GameWork::kPlayerObj) == guestAddress(0x747A94u));
+    static_assert(GameWork::address(GameWork::kLangData) == guestAddress(0x7479F8u));
+    static_assert(GameWork::address(0x10u) == guestAddress(0x7474B0u));
 }

@@ -5,6 +5,7 @@
 // code's op in its order under the default float rules (libvu0_core.h): exact for the inputs the natives' entry checks
 // let in.
 
+#include "kamite/guest_address.h"
 #include "kamite/native/libvu0_core.h"
 
 namespace kamite::native::motion
@@ -984,7 +985,7 @@ namespace kamite::native::motion
     template <class Mem>
     struct RecDecoder
     {
-        static constexpr uint32_t kHalfTable = 0x41EDF0u; // func_00156550's four quadwords
+        static constexpr uint32_t kHalfTable = guestAddress(0x41EDF0u); // func_00156550's four quadwords
         static constexpr uint32_t kMaxSteps = 4096u;      // a longer walk (garbage past a track) declines
         Mem &mem;
         Exact &x;

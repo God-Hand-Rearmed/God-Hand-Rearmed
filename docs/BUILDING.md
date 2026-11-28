@@ -9,8 +9,8 @@ How to build God Hand: Rearmed (codename Kamite) from source, play it, and work 
 1. **Windows 10 or 11** and a reasonably modern graphics card (Linux: see [Linux and Steam Deck](#linux-and-steam-deck)).
 2. **Visual Studio 2022 Build Tools** with "Desktop development with C++" (free from Microsoft).
 3. **Python 3.10 or newer**.
-4. **Your own disc image of the game** (USA, `.iso`, serial SLUS-21503). It must be this exact version: check it against
-   [DISC_HASHES.md](../DISC_HASHES.md). The port refuses any other disc.
+4. **Your own retail ISO**. Check its version against [DISC_HASHES.md](../DISC_HASHES.md). The steps below build from
+   the USA disc (SLUS-21503). For the European disc (SLES-54490), see [Building from the PAL disc](#building-from-the-pal-disc).
 
 ### Build it
 
@@ -123,6 +123,38 @@ The same workflow's `windows` job builds GHR.exe with MSVC (Visual Studio 2022 o
 started from there, and uploaded as the `windows-stub` artifact next to `linux-stub`. Nix cannot host MSVC, and the
 port builds with MSVC only, so this job runs outside the flake.
 
+### Building from the PAL disc
+
+Use the same toolchain and dependencies as above. Give `generate` the path to your European ISO. It verifies the
+`SLES_544.90` boot executable, selects the PAL address map, and prepares all 81 PAL overlays from the same disc.
+
+```sh
+python3 -I build.py generate --iso "/path/to/God Hand (Europe).iso"
+python3 -I build.py modules
+python3 -I build.py configure
+python3 -I build.py build
+build/port/bin/GHR --window --time-limit 0 --iso "/path/to/God Hand (Europe).iso"
+```
+
+On Windows, use `python` and `build\port\bin\GHR.exe`. `KAMITE_ISO` can supply the path to both `generate` and GHR.
+`python3 -I build.py all --iso "/path/to/God Hand (Europe).iso"` runs the four build steps. For VU1 ahead-of-time
+compilation, run `python3 -I build.py vu` after `modules`, then build again. The European disc supplies the data
+and the original language and video mode menus. Rearmed's gameplay, widescreen, controls and character options are
+available from the launcher or in-game Options. For 60 Hz output, select **Change Video Mode > Set Video Mode to NTSC
+(60 Hz)** after choosing a language, then start the game. Enable **Gameplay > 60 FPS** in Rearmed to double the
+gameplay frame rate. The disc's PAL video mode outputs 50 Hz.
+
+PAL memory cards and the default quick save state use `memcards/pal/` and `states/quick-pal.state`. Third-party
+`.pnach` patches that write to guest addresses must target SLES-54490.
+
+When adding a patch to the recompiler configs, add its PAL instruction address to `recomp/pal_patch_sites.csv`.
+An empty PAL field means the instruction has no equivalent patch. The existing empty row is for a continue-screen
+animation that uses a fixed scale at that site in the PAL executable. For fixed addresses used in C++ hooks, use `guestAddress()`
+with a matching entry in `src/kamite/pal_guest_addresses.inc`.
+
+Each executable matches the region it was compiled for. Run `generate` against the USA ISO and follow the USA build
+steps to switch the checkout back to SLUS-21503. The standard downloaded builds use SLUS-21503.
+
 ### Options
 
 | Where | What |
@@ -153,8 +185,9 @@ the Blender pipeline that put Xavier onto Gene's skeleton (`tools/models/xavier/
 
 ### HD textures
 
-Any PCSX2 texture pack for the game (USA, SLUS-21503) works: put it in `mods/` as a mod (its folder as it comes), or set
-**Mods > Texture Pack Folder**. A dev build run from `build/port/bin` also finds the repository's `textures/SLUS-21503/`.
+Put a PCSX2 texture pack for the disc and language you are using in `mods/` as a mod, or set **Mods > Texture Pack Folder**.
+A dev build run from `build/port/bin` also looks for `textures/SLUS-21503/replacements/` on USA and
+`textures/SLES-54490/replacements/` on PAL. Textures with matching hashes can be shared across editions.
 
 ---
 
@@ -187,6 +220,9 @@ options were on (60 FPS, aspect ratio, character).
   come from the [decomp](https://github.com/LucasPicoli/god-hand-decomp) and are refreshed with
   `python -I tools/symbols/import_decomp_names.py <decomp checkout>`. The generated code, the crash log, the hang dump,
   the PC sampler and the call profiler all use them.
+- **PAL addresses:** `recomp/pal_function_ranges.csv` records the shifts and changed bounds found by comparing the
+  retail ELFs. `tools/snr2/pal_recomp.py` applies that map to the shared function names and reads runtime relocations
+  from the PAL ELF. A PAL build uses only the European disc as input.
 - **Switchable patches:** `[[patches.conditional]]` and `[[patches.hooks]]` in `recomp/kamite.toml` (and per module in
   `recomp/modules/`) are compiled in both forms and picked by a run-time flag; `src/kamite/frame_patches.cpp` sets the
   flags from `GHR.ini`.

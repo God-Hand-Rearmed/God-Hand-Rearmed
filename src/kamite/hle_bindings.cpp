@@ -6,6 +6,7 @@
 
 #include "kamite/hle_bindings.h"
 #include "kamite/function_hooks.h"
+#include "kamite/game_disc.h"
 #include "kamite/log.h"
 
 #include "ps2_runtime_calls.h"
@@ -24,8 +25,14 @@ namespace kamite
 {
     namespace
     {
+        // The PAL executable links the same SDK libraries in separate contiguous ranges.
+        constexpr uint32_t sdkAddress(uint32_t usa)
+        {
+            return kPalBuild ? usa + (usa < 0x003AFF70u ? 0x46F8u : 0x4840u) : usa;
+        }
+
         constexpr SdkFunction kSdkFunctions[] = {
-#define X(address, name, method, score) {address, #name, method, score},
+#define X(address, name, method, score) {sdkAddress(address), #name, method, score},
 #include "kamite/kamite_sdk_functions.inc"
 #undef X
         };
@@ -185,7 +192,7 @@ namespace kamite
 
     void installHleBindings(PS2Runtime &runtime)
     {
-        // No ELF probe: game_disc.cpp already refuses any boot ELF whose sha256 is not SLUS_215.03's (game_disc.h).
+        // Disc verification has checked the hash for this address table before the ELF is loaded.
         (void)runtime;
         const auto skipped = skippedFromEnvironment();
         size_t bound = 0;

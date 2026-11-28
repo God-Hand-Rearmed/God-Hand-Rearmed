@@ -1,6 +1,6 @@
-"""The game (USA, SLUS-21503) PC port: generate, configure, build, boot.
+"""God Hand: Rearmed PC port: generate, configure, build, boot.
 
-    python -I build.py generate [--iso X] [--toml F]  recompile SLUS_215.03 from your disc image into generated/
+    python -I build.py generate [--iso X] [--toml F]  recompile the retail USA or PAL ELF into generated/
     python -I build.py modules [--force] [mod ...]    recompile SNR2 DLLs (recomp/modules/<mod>.toml, after
                                                       tools/snr2/gen_modules.py) into generated_modules/<mod>/;
                                                       unchanged modules are skipped (stamp)
@@ -20,7 +20,7 @@
     python -I build.py package [--allow-stub] [...]   the release files from build/port/bin into dist/ (tools/package.py:
                                                       the Windows zip, or the Linux tar.gz and AppImage)
 
-Needs Python 3.10+, your own disc image (USA, SLUS-21503) in game/ (or KAMITE_ISO / --iso) and a C++ toolchain.
+Needs Python 3.10+, your own supported disc image in game/ (or KAMITE_ISO / --iso) and a C++ toolchain.
 Windows: Visual Studio 2022 with C++ (cl, CMake and Ninja come with it; VSROOT if it is not in the default folder;
 tools/win/vsenv.cmd sets it up). Linux: CMake, Ninja and GCC or Clang (`nix develop` gives all of it); for a build that
 runs on other Linux machines (the Steam Deck, the release), configure with
@@ -48,10 +48,12 @@ JOBS = os.environ.get("KAMITE_JOBS", str(os.cpu_count() or 8))
 GENERATED = ROOT / "generated"
 TOML = Path(os.environ.get("KAMITE_TOML", ROOT / "recomp" / "kamite.toml"))
 
-SERIAL = "SLUS-21503"
-BOOT_ELF = "SLUS_215.03"
-BOOT_SHA256 = "1742f95bef65bdb2aa57b7a77df4ac7619a092e9646e1ea325bc32ec8a64f3cd"
-BOOT2 = b"cdrom0:\\SLUS_215.03;1"
+DISC_BUILDS = {
+    "usa": ("SLUS_215.03", "1742f95bef65bdb2aa57b7a77df4ac7619a092e9646e1ea325bc32ec8a64f3cd"),
+    "pal": ("SLES_544.90", "df003f9b477037d9cc0a6e861e73278c527d14810e5a891d5e2235a027e41ddb"),
+}
+REGION_FILE = "kamite-region.txt"
+NO_DISC = "No disc image found. Put a retail USA or European God Hand ISO in game/, set KAMITE_ISO or pass --iso."
 
 EXIT_CODES = {
     0: "the runtime returned by itself",
@@ -210,12 +212,18 @@ def iso_read_root_file(iso_path, name):
     return None
 
 
-def boots_game(iso_path):
+def disc_region(iso_path):
     try:
         cnf = iso_read_root_file(iso_path, "SYSTEM.CNF")
     except OSError:
-        return False
-    return bool(cnf) and b"BOOT2" in cnf and BOOT2 in cnf
+        return None
+    for line in (cnf or b"").splitlines():
+        key, _, value = line.upper().partition(b"=")
+        if key.strip() == b"BOOT2":
+            for region, (elf, _) in DISC_BUILDS.items():
+                if value.strip() == b"CDROM0:\\" + elf.encode("ascii") + b";1":
+                    return region
+    return None
 
 
 def find_iso(arg=None):
@@ -224,26 +232,32 @@ def find_iso(arg=None):
     if os.environ.get("KAMITE_ISO"):
         return Path(os.environ["KAMITE_ISO"])
     for path in sorted((ROOT / "game").glob("*.iso")):
-        if boots_game(path):
+        if disc_region(path):
             return path
     return None
 
 
-def extract_boot_elf(iso):
-    """Writes build/SLUS_215.03 from the disc after checking its SHA-256. Returns its path or None."""
-    elf = iso_read_root_file(iso, BOOT_ELF)
+def extract_boot_elf(iso, region):
+    """Writes the selected boot ELF under build/ after checking its SHA-256."""
+    boot_elf, boot_sha256 = DISC_BUILDS[region]
+    elf = iso_read_root_file(iso, boot_elf)
     if elf is None:
-        print(f"{BOOT_ELF} not found on {iso}")
+        print(f"{boot_elf} not found on {iso}")
         return None
     digest = hashlib.sha256(elf).hexdigest()
-    if digest != BOOT_SHA256:
-        print(f"{BOOT_ELF} hash mismatch ({digest}); expected {BOOT_SHA256} ({SERIAL})")
+    if digest != boot_sha256:
+        print(f"{boot_elf} hash mismatch ({digest}); expected {boot_sha256}")
         return None
-    out = ROOT / "build" / BOOT_ELF
+    out = ROOT / "build" / boot_elf
     out.parent.mkdir(parents=True, exist_ok=True)
     if not out.exists() or out.read_bytes() != elf:
         out.write_bytes(elf)
     return out
+
+
+def generated_region():
+    marker = GENERATED / REGION_FILE
+    return marker.read_text(encoding="utf-8").strip() if marker.is_file() else "usa"
 
 
 # ---- generate -----------------------------------------------------------------------------------------------------
@@ -262,7 +276,7 @@ def find_recompiler():
     return None
 
 
-def stage_toml(toml_path, elf, staging):
+def stage_toml(toml_path, elf, staging, patches=""):
     """recomp/kamite.toml with input/output pointed at build/ and its relative CSV paths made absolute."""
     text = toml_path.read_text(encoding="utf-8")
     text = re.sub(r'(?m)^input\s*=.*$', f'input = "{elf.as_posix()}"', text)
@@ -279,7 +293,7 @@ def stage_toml(toml_path, elf, staging):
 
     text = re.sub(r'(?m)^(ghidra_output|runtime_relocations)\s*=\s*"([^"]+)"', absolute, text)
     staged = ROOT / "build" / "kamite.staging.toml"
-    staged.write_text(text, encoding="utf-8")
+    staged.write_text(text + patches, encoding="utf-8")
     return staged
 
 
@@ -305,23 +319,35 @@ def sync_tree(src, dst):
 def generate(args=()):
     args = list(args)
     iso_arg = args[args.index("--iso") + 1] if "--iso" in args and args.index("--iso") + 1 < len(args) else None
-    toml_path = Path(args[args.index("--toml") + 1]) if "--toml" in args and args.index("--toml") + 1 < len(args) else TOML
+    iso = find_iso(iso_arg)
+    if not iso:
+        print(NO_DISC)
+        return 1
+    region = disc_region(iso)
+    if region is None:
+        print(f"{iso} does not boot a supported God Hand release (SLUS-21503 or SLES-54490).")
+        return 1
+    default_toml = ROOT / "recomp" / "pal.toml" if region == "pal" else TOML
+    toml_path = Path(args[args.index("--toml") + 1]) if "--toml" in args and args.index("--toml") + 1 < len(args) else default_toml
     if not toml_path.exists():
         print(f"{toml_path} not found (the recompiler config; see KAMITE_PORT_NOTES.md).")
         return 1
-    if toml_path.name != "kamite.toml":
+    if toml_path.name != ("pal.toml" if region == "pal" else "kamite.toml"):
         # generate syncs into generated/ and deletes every file it did not write: a module toml here would wipe the
         # boot code and force a full rebuild. Modules go through 'build.py modules'.
-        print(f"generate takes only kamite.toml (got {toml_path}); SNR2 modules: python -I build.py modules <mod>")
-        return 1
-    iso = find_iso(iso_arg)
-    if not iso:
-        print(f"No disc image found. Put your own disc image (USA, SLUS-21503) in game/, set KAMITE_ISO or pass --iso.")
+        print(f"This disc uses {default_toml.name} (got {toml_path}); SNR2 modules: python -I build.py modules <mod>")
         return 1
     print(f"disc image: {iso}")
-    elf = extract_boot_elf(iso)
+    elf = extract_boot_elf(iso, region)
     if not elf:
         return 1
+    patches = ""
+    if region == "pal":
+        sys.path.insert(0, str(ROOT / "tools" / "snr2"))
+        from pal_recomp import patch_config, prepare, write_guest_names
+
+        elf = prepare(elf, ROOT / "recomp")
+        patches = patch_config(TOML, ROOT / "recomp" / "pal_patch_sites.csv")
     recompiler = find_recompiler()
     # The recompiler built here is rebuilt when its sources changed (switchable patches, fixes), so the game code is
     # always generated by the current one. KAMITE_RECOMP or out/recomp: taken as they are.
@@ -342,7 +368,7 @@ def generate(args=()):
     staging = ROOT / "build" / "generated_staging"
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
-    staged = stage_toml(toml_path, elf, staging)
+    staged = stage_toml(toml_path, elf, staging, patches)
     log = ROOT / "build" / "recomp.log"
     print(f"+ {recompiler} {staged}  (output in {log})", flush=True)
     with open(log, "w", encoding="utf-8") as out:
@@ -354,6 +380,12 @@ def generate(args=()):
     if not (staging / "register_functions.cpp").exists():
         print(f"ps2_recomp wrote no register_functions.cpp into {staging}; see {log}")
         return 1
+    if region == "pal":
+        write_guest_names(elf.parent / "pal-functions.csv", staging / "kamite_pal_function_names.inc")
+        code = run([sys.executable, "-I", ROOT / "tools" / "snr2" / "gen_modules.py", "--pal", "--iso", iso.resolve()])
+        if code:
+            return code
+    (staging / REGION_FILE).write_text(region + "\n", encoding="utf-8")
     sync_tree(staging, GENERATED)
     return 0
 
@@ -381,7 +413,7 @@ def stage_module_toml(toml_path, staging):
 
     text = re.sub(r'(?m)^(input|ghidra_output|runtime_relocations)\s*=\s*"([^"]+)"', absolute, text)
     text = re.sub(r'(?m)^output\s*=.*$', f'output = "{staging.as_posix()}"', text)
-    staged = ROOT / "build" / "snr2" / f"{toml_path.stem}.staging.toml"
+    staged = staging.parents[1] / f"{toml_path.stem}.staging.toml"
     staged.write_text(text, encoding="utf-8")
     return staged
 
@@ -427,14 +459,14 @@ INCLUDE_FUNCS = "#include <ps2_recompiled_functions.h>"
 INCLUDE_STUBS = "#include <ps2_recompiled_stubs.h>"
 
 
-def module_stamp(mod, toml_path, recompiler):
+def module_stamp(mod, toml_path, recompiler, out_dir):
     """Inputs of one module pack: the toml, snr2's outputs, the recompiler binary and this post-processing version."""
     h = hashlib.sha256(MODULE_PIPELINE.encode())
     env = recomp_env()
     h.update(f"{env['PS2X_CODEGEN']}:{env.get('PS2X_STATIC_CALLS', '')}".encode())
-    for path in (toml_path, SNR2_OUT / mod / f"{mod}_link.json", SNR2_OUT / mod / f"{mod}_linked.bin",
-                 SNR2_OUT / mod / f"{mod}_functions.csv", SNR2_OUT / mod / f"{mod}.elf",
-                 SNR2_OUT / mod / f"{mod}_runtime_relocations.csv"):
+    for path in (toml_path, out_dir / f"{mod}_link.json", out_dir / f"{mod}_linked.bin",
+                 out_dir / f"{mod}_functions.csv", out_dir / f"{mod}.elf",
+                 out_dir / f"{mod}_runtime_relocations.csv"):
         h.update(path.name.encode())
         h.update(path.read_bytes() if path.exists() else b"<missing>")
     st = Path(recompiler).stat()
@@ -545,10 +577,16 @@ def modules(args=()):
     of that one folder. A module whose inputs are unchanged (stamp file) is skipped; --force redoes it."""
     import json
     args = list(args)
+    pal = generated_region() == "pal"
+    work = ROOT / "build" / "snr2" / "pal"
+    tomls = work / "tomls" if pal else MODULE_TOMLS
+    snr2_out = work / "out" if pal else SNR2_OUT
+    snr2_gen = work / "gen" if pal else SNR2_GEN
+    generated_modules = GENERATED_MODULES / "pal" if pal else GENERATED_MODULES
     force = "--force" in args
-    names = [a for a in args if a != "--force"] or sorted(p.stem for p in MODULE_TOMLS.glob("*.toml"))
+    names = [a for a in args if a != "--force"] or sorted(p.stem for p in tomls.glob("*.toml"))
     if not names:
-        print(f"no module tomls in {MODULE_TOMLS}")
+        print(f"no module tomls in {tomls}")
         return 1
     recompiler = find_recompiler()
     if not recompiler:
@@ -560,18 +598,19 @@ def modules(args=()):
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", mod):
             print(f"{mod}: module names must be C identifiers")
             return 1
-        toml_path = MODULE_TOMLS / f"{mod}.toml"
-        link_json = SNR2_OUT / mod / f"{mod}_link.json"
-        linked_bin = SNR2_OUT / mod / f"{mod}_linked.bin"
+        toml_path = tomls / f"{mod}.toml"
+        out_dir = snr2_out / mod
+        link_json = out_dir / f"{mod}_link.json"
+        linked_bin = out_dir / f"{mod}_linked.bin"
         if not toml_path.exists() or not link_json.exists() or not linked_bin.exists():
             print(f"{mod}: need {toml_path}, {link_json} and {linked_bin} (python -I tools/snr2/gen_modules.py {mod})")
             return 1
-        staging = SNR2_GEN / mod
-        dest = GENERATED_MODULES / mod
-        if dest.resolve().parent != GENERATED_MODULES.resolve() or GENERATED.resolve() in (staging.resolve(), dest.resolve()):
+        staging = snr2_gen / mod
+        dest = generated_modules / mod
+        if dest.resolve().parent != generated_modules.resolve() or GENERATED.resolve() in (staging.resolve(), dest.resolve()):
             print(f"{mod}: refusing output {dest} / {staging}")
             return 1
-        stamp = module_stamp(mod, toml_path, recompiler)
+        stamp = module_stamp(mod, toml_path, recompiler, out_dir)
         stamp_file = dest / f"{mod}.stamp"
         if not force and stamp_file.exists() and stamp_file.read_text(encoding="utf-8").strip() == stamp \
                 and (dest / f"{mod}_pack.cpp").exists():
@@ -580,7 +619,7 @@ def modules(args=()):
         shutil.rmtree(staging, ignore_errors=True)
         staging.mkdir(parents=True)
         staged = stage_module_toml(toml_path, staging)
-        log = SNR2_GEN / f"{mod}.recomp.log"
+        log = snr2_gen / f"{mod}.recomp.log"
         print(f"+ {recompiler} {staged}  (output in {log})", flush=True)
         with open(log, "w", encoding="utf-8") as out:
             code = subprocess.run([*host_command(recompiler), str(staged)], cwd=ROOT / "build", stdout=out, stderr=subprocess.STDOUT,
@@ -634,7 +673,7 @@ def modules(args=()):
         pack, digest = module_pack_source(mod, link, linked, entries)
         (staging / f"{mod}_pack.cpp").write_text(pack, encoding="utf-8")
         # Kept for reference outside the synced folder (it would redefine the boot table's globals).
-        (staging / "register_functions.cpp").replace(SNR2_GEN / f"{mod}.register_functions.cpp.txt")
+        (staging / "register_functions.cpp").replace(snr2_gen / f"{mod}.register_functions.cpp.txt")
         (staging / f"{mod}.stamp").write_text(stamp + "\n", encoding="utf-8")
         print(f"{mod}: base {link['base']} code sha256 {digest}")
         sync_tree(staging, dest)
@@ -721,7 +760,7 @@ def build(target="kamite"):
 
 
 def build_all(args=()):
-    return generate(args) or configure() or build()
+    return generate(args) or (modules() if generated_region() == "pal" else 0) or configure() or build()
 
 
 # ---- run / boot ---------------------------------------------------------------------------------------------------
@@ -847,10 +886,11 @@ def boot(args=()):
 
 def status(args=()):
     iso = find_iso()
+    region = generated_region()
     rows = [
-        ("recompiler config", TOML),
+        ("recompiler config", ROOT / "recomp" / "pal.toml" if region == "pal" else TOML),
         ("disc image", iso or ROOT / "game" / "<none>.iso"),
-        ("boot ELF copy", ROOT / "build" / BOOT_ELF),
+        ("boot ELF copy", ROOT / "build" / DISC_BUILDS[region][0]),
         ("generated code", GENERATED / "register_functions.cpp"),
         ("VU1 microcode compiled", GENERATED / "vu1" / "vu1_programs.cpp"),
         ("CMake cache", BUILD / "CMakeCache.txt"),
@@ -896,12 +936,16 @@ def vu(args=()):
     folders given here or in
     KAMITE_VU_CAPTURE (separated by ';'). Captured images are kept in build/vu1_images across runs. At run time the
     compiled blocks are assembled for whatever combination of programs is in VU1's micro memory."""
-    elf = ROOT / "build" / BOOT_ELF
+    region = generated_region()
+    elf = ROOT / "build" / DISC_BUILDS[region][0]
     if not elf.exists():
         print(f"{elf} not found: run 'python -I build.py generate' first.")
         return 1
     VU_IMAGES.mkdir(parents=True, exist_ok=True)
-    rels = sorted((ROOT / "build" / "snr2" / "rel").glob("*.rel"))
+    snr2 = ROOT / "build" / "snr2"
+    if region == "pal":
+        snr2 /= "pal"
+    rels = sorted((snr2 / "rel").glob("*.rel"))
     if run([sys.executable, "-I", ROOT / "tools" / "vu" / "extract_uploads.py", VU_IMAGES, elf, *rels]):
         return 1
     folders = list(args) + [f for f in os.environ.get("KAMITE_VU_CAPTURE", "").split(";") if f]
@@ -958,7 +1002,7 @@ def characters(args=()):
         i = args.index("--iso"); iso_arg = args[i + 1]; del args[i:i + 2]
     iso = find_iso(iso_arg)
     if not iso:
-        print("No disc image found. Put your own disc image (USA, SLUS-21503) in game/, set KAMITE_ISO or pass --iso.")
+        print(NO_DISC)
         return 1
     pack = None
     if "--texture-pack" in args and args.index("--texture-pack") + 1 < len(args):

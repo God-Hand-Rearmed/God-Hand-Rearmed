@@ -17,6 +17,7 @@
 // FPS mash alike: 7 face presses a second (K, Nov 23; 15 then 10 looked too fast), a stick flick every 4 frames. 7 is
 // 30/7 frames apart, so presses fall 4 or 5 frames apart (the remainder carried, under one frame). Kept as the last
 // frame given, not a phase, so a state that reads only on some vblanks (held frames at 60) still gets its presses.
+#include "kamite/guest_address.h"
 #include "kamite/mash_assist.h"
 
 #include "kamite/game_layout.h"
@@ -42,7 +43,7 @@ namespace kamite::mash_assist
         // from them, but only past a deadzone of 0x3F and a bit threshold of 0x50 (of 0x80): too stiff for "off
         // centre at all", so the assist reads the bytes itself. They are what the game gets (Swap Sticks, the stick
         // deadzone and the keyboard's stick keys already applied by the host).
-        constexpr uint32_t kPadLeftX = 0x5E8246u, kPadLeftY = 0x5E8247u;
+        constexpr uint32_t kPadLeftX = guestAddress(0x5E8246u), kPadLeftY = guestAddress(0x5E8247u);
         constexpr int kStickOffCentre = 16; // of 128: drift is the stick deadzone's job; anything past this is held
         // The direction bits as func_0031B560 sets them (lui 0x80 / 0x40 / 0x10 / 0x20 at 0x31B7A8..0x31B7FC).
         constexpr uint32_t kStickRight = 0x800000u, kStickLeft = 0x400000u, kStickUp = 0x100000u, kStickDown = 0x200000u;

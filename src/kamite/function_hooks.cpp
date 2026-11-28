@@ -1,4 +1,6 @@
 #include "kamite/function_hooks.h"
+#include "kamite/game_disc.h"
+#include "kamite/guest_address.h"
 #include "kamite/buck_breaker.h"
 #include "kamite/punish_fit.h"
 #include "kamite/log.h"
@@ -279,13 +281,13 @@ namespace kamite
     // ---------------------------------------------------------------------------------------------------------------
     namespace
     {
-        constexpr uint32_t kSnr2LinkEntry = 0x00394DD8u;     // snDllLoaded(image, out)
-        constexpr uint32_t kSnr2RegisterEntry = 0x00394C18u; // (a0 = image name, a1 = image), after relocation
+        constexpr uint32_t kSnr2LinkEntry = kPalBuild ? 0x003994D0u : 0x00394DD8u;     // snDllLoaded(image, out)
+        constexpr uint32_t kSnr2RegisterEntry = kPalBuild ? 0x00399310u : 0x00394C18u; // (a0 = image name, a1 = image), after relocation
         // func_00394D00(a0 = image): removes the image from the 0x3F5520 registry. Only caller: the unlink step
         // func_00394F20 (jal at 0x394F90), right after the image's destructor runner (header+0x1C, jalr at 0x394F88).
         // Unlink callers: cMc_DllRelease (jal at 0x2AE614), func_002BE6C8 (jal at 0x2BE6D0). Not 0x394328: that is
         // a patch(a0, a1, 0) wrapper.
-        constexpr uint32_t kSnr2UnregisterEntry = 0x00394D00u;
+        constexpr uint32_t kSnr2UnregisterEntry = kPalBuild ? 0x003993F8u : 0x00394D00u;
         constexpr uint32_t kSnr2Magic24 = 0x00524E53u;       // "SNR": func_00393F80 lui 0x52 / ori 0x4E53, masked 0xFFFFFF
 
         // SNR2 header (SN ProDG relocatable image), fields as in emoose's ProDG-SNR2.bt
@@ -607,19 +609,20 @@ namespace kamite
         //   cHeap descriptor {+0 first block, +4 size, +8 0}; block {+0 desc, +4 prev, +8 next, +0xC free, +0x10 used}
         //   (Arena_init 0x2A9498, reset func_002A94F0, cHeap_allocFirstFit 0x2A9538, link 0x2A9620, trim 0x2A9648,
         //   cHeap_free 0x2A9680, which unlinks through block->prev and ignores its heap argument).
-        constexpr uint32_t kReadAllocEntry = 0x00200CB0u; // cDvd_ReadAlloc(a0 Dvd, a1 path, a2 void **out, a3 cHeap *, ...)
-        constexpr uint32_t kHeapResetEntry = 0x002A94F0u; // func_002A94F0(a0 = cHeap *): empties the heap
-        constexpr uint32_t kRoomHeap = 0x00754220u;       // heap D descriptor (MemDefalutHeapPtr 0x3C3CF0 points here)
+        constexpr uint32_t kReadAllocEntry = kPalBuild ? 0x002012D8u : 0x00200CB0u;
+        constexpr uint32_t kHeapResetEntry = kPalBuild ? 0x002A9BB8u : 0x002A94F0u;
+        constexpr uint32_t kRoomHeap = kPalBuild ? 0x007595A0u : 0x00754220u;
         // Heap C descriptor: func_0030ECF8 0x30ED64-0x30ED74 = Arena_init(0x754230, 0x1110000, 0xB0000). cMc_DllLoad
         // reads McPort.rel into it (a3 at 0x2AE51C); IdDispObj resets empty it (func_00161590 0x1615A4).
-        constexpr uint32_t kMcHeap = 0x00754230u;
+        constexpr uint32_t kMcHeap = kPalBuild ? 0x007595B0u : 0x00754230u;
         // SNR2 registry: u32 count, u32 count ^ 0x31415926, then 0x400 entries {name, base, name ^ base ^ 0x31415926}.
-        constexpr uint32_t kSnr2Registry = 0x003F5520u;
+        constexpr uint32_t kSnr2Registry = kPalBuild ? 0x003F9D60u : 0x003F5520u;
         constexpr uint32_t kSnr2RegistryEntries = 0x400u;
-        constexpr uint32_t kHoleBegin = 0x007957C0u; // runtime guestMalloc / EndOfHeap clamp (System.cpp:544-551)
+        constexpr uint32_t kHoleBegin = kPalBuild ? 0x0079AB40u : 0x007957C0u; // runtime guestMalloc / EndOfHeap limit
         constexpr uint32_t kHoleEnd = 0x008A0000u;   // heap A start (func_0030ECF8)
-        constexpr uint32_t kSlotDescBegin = 0x00798000u;
-        constexpr uint32_t kSlotDescEnd = 0x00798030u; // room 0x798000, event 0x798010, mcport 0x798020
+        constexpr uint32_t kSlotDescBegin = guestAddress(0x00798000u);
+        constexpr uint32_t kSlotDescEnd = kSlotDescBegin + 0x30u;
+        constexpr uint32_t kRoomSlotHeap = kPalBuild ? 0x007E0000u : 0x00799000u;
         static_assert(kHoleBegin >= ps2x::kernel_memory::kCallbackStackTop, "slot hole overlaps the runtime callback stacks");
         static_assert(kHoleEnd <= ps2x::kernel_memory::kLegacyRpcServerPoolBase, "slot hole overlaps the legacy runtime pools");
 
@@ -636,9 +639,9 @@ namespace kamite
         };
         DllSlot g_slots[] = {
             // cRelSys_loadSlot 0x2BE560: jal cDvd_ReadAlloc at 0x2BE598, a3 = 0x754220. Largest: r501 (0xB800 read).
-            {"room", 0x002BE5A0u, kRoomHeap, 0x00798000u, 0x00799000u, 0x0000F000u, 0u},
+            {"room", kPalBuild ? 0x002C21C8u : 0x002BE5A0u, kRoomHeap, kSlotDescBegin, kRoomSlotHeap, 0x0000F000u, 0u},
             // LoadResourceEntry_297378: a3 = MemDefalutHeapPtr (heap D), jal at 0x297408. event.rel reads 0x14000.
-            {"event", 0x00297410u, kRoomHeap, 0x00798010u, 0x007A8000u, 0x00018000u, 0u},
+            {"event", kPalBuild ? 0x00297A38u : 0x00297410u, kRoomHeap, kSlotDescBegin + 0x10u, 0x007A8000u, 0x00018000u, 0u},
             // cMc_DllLoad 0x2AE4A8: jal cDvd_ReadAlloc at 0x2AE538 (ra 0x2AE540), a3 = heap C 0x754230. Every McPort
             // load (boot task cMc_taskBody 0x2AE8A8, cMc_loadRunRelease 0x2AE788 / B 0x2AE838) goes through it.
             // McPort.rel 0x1BEC7 bytes, read 0x1C000: needs 0x1C0A0 of the 0x20000 slot. One McPort at a time
@@ -646,11 +649,13 @@ namespace kamite
             // 0x3C3CF4/0x3C3D00 (0x30ED28/0x30ED30); no boot or DLL code reads them by absolute address (the
             // 0x3CF4/0x3D00 loads in func_0021FD50 0x22234C/0x222A9C are offsets into the object at *(s1+0x304)) and
             // no other code builds 0x7C0000 (lui 0x7C only in func_0030ECF8): a plain number, no heap ends there.
-            {"mcport", 0x002AE540u, kMcHeap, 0x00798020u, 0x007C0000u, 0x00020000u, 0u},
+            {"mcport", kPalBuild ? 0x002AEC68u : 0x002AE540u, kMcHeap, kSlotDescBegin + 0x20u, 0x007C0000u, 0x00020000u, 0u},
         };
         static_assert(0x007C0000u + 0x00020000u <= kHoleEnd && 0x007A8000u + 0x00018000u <= 0x007C0000u &&
                           0x00799000u + 0x0000F000u <= 0x007A8000u,
                       "slot layout");
+        static_assert(!kPalBuild || (kSlotDescEnd <= 0x007A8000u && 0x007C0000u + 0x00020000u <= kRoomSlotHeap &&
+                                     kRoomSlotHeap + 0x0000F000u <= buck_breaker::kMotionArea), "PAL slot layout");
         static_assert(0x007C0000u + 0x00020000u <= buck_breaker::kMotionArea && buck_breaker::kMotionAreaEnd <= kHoleEnd,
                       "Buck Breaker's motions above the slots, in the hole");
         static_assert(buck_breaker::kMotionAreaEnd <= punish_fit::kRewriteArea && punish_fit::kRewriteAreaEnd <= kHoleEnd,
@@ -1113,8 +1118,8 @@ namespace kamite
     // The game's own builder makes a full-weight copy and two RGBA-0 additions (Cs = 0, no change): the frame as drawn.
     void installHiresFlipCopy(PS2Runtime &runtime)
     {
-        constexpr uint32_t kFlipChainBuilder = 0x30B870u;
-        constexpr uint32_t kFlickerWeight = 0x3C3CCCu;
+        constexpr uint32_t kFlipChainBuilder = guestAddress(0x30B870u);
+        constexpr uint32_t kFlickerWeight = guestAddress(0x3C3CCCu);
         const char *scaleValue = std::getenv("PS2X_GS_SCALE");
         const int scale = scaleValue ? std::atoi(scaleValue) : 1;
         if (scale <= 1)
@@ -1128,6 +1133,6 @@ namespace kamite
             KM_WARN(Gs, "flip chain builder 0x30b870 has no recompiled entry; the flicker filter stays on at " << scale << "x");
             return;
         }
-        KM_INFO(Gs, "internal resolution " << scale << "x: flicker filter of the flip copy off (0x3c3ccc = 0x80 before 0x30b870)");
+        KM_INFO(Gs, "internal resolution " << scale << "x: flicker filter of the flip copy off");
     }
 }

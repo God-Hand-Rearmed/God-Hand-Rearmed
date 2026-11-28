@@ -5,6 +5,7 @@
 // code's op in its order under the default float rules (libvu0_core.h, motion_core.h's Exact): exact for the inputs the
 // natives' entry checks let in.
 
+#include "kamite/guest_address.h"
 #include "kamite/native/motion_core.h"
 
 #include <initializer_list>
@@ -590,7 +591,7 @@ namespace kamite::native::collision
 
     // The corner index tables (the ELF's .data, read in place): a board's four (0x41D630: 0, 3, 2, 1), a box's six faces
     // of four (0x41D640 + 16 face).
-    constexpr uint32_t kBoardCorners = 0x41D630u, kBoxCorners = 0x41D640u;
+    constexpr uint32_t kBoardCorners = guestAddress(0x41D630u), kBoxCorners = guestAddress(0x41D640u);
     // A walk of the solids list past this declines (the rooms seen list 0-3; a cycle would never end in the original).
     constexpr uint64_t kMaxSolids = 65536u;
 
@@ -1072,7 +1073,7 @@ namespace kamite::native::collision
     //   chkLineStep: step = 8 / len (div.s); 1 < step -> 1.0; step <= 0 -> none (false)
     //   chkLineNext: after a miss of [f22, f20]: 1 <= f20 -> the end (false); else f22 = (f22 + step) - step / 100,
     //                f20 = f22 + step, 1 < f20 -> 1.0
-    constexpr uint32_t kChkLineScroll = 0x5CAE50u;
+    constexpr uint32_t kChkLineScroll = guestAddress(0x5CAE50u);
     // the segments a native walks: 4,096 (a 32 km line; the rooms need 43 at most, a line past ~1e8 never ends in the
     // original: f22 stalls); past it a decline. Near 4,096 each count is reachable (near 65,536 the count jumps by ~60 a
     // length ulp: no exact bound test there).

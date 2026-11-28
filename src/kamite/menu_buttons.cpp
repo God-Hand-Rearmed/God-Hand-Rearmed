@@ -3,6 +3,7 @@
 //
 // The first version (aa44ccf) traded circle and triangle at the pad, which also traded two attack slots in play;
 // the game's own split between the raw word (play) and the command word (menus) is what keeps this one to the menus.
+#include "kamite/guest_address.h"
 #include "kamite/menu_buttons.h"
 #include "kamite/disc_files.h"
 #include "kamite/log.h"
@@ -50,7 +51,7 @@ namespace kamite::menu_buttons
         // +0x1A0 & 0x10000000 with the confirm sound 0x15E and & 0x20000000 with the cancel sound 0x161). The table the
         // game uses is 0x3C3E50 when GameWork.language (0x747A0C) is not 0 or debugFlags has 0x800 (the US release: OK =
         // circle|cross, Cancel = triangle), 0x3C3D50 otherwise (OK = circle, Cancel = cross, the Japanese way).
-        constexpr uint32_t kTables[2] = {0x3C3D50u, 0x3C3E50u};
+        constexpr uint32_t kTables[2] = {guestAddress(0x3C3D50u), guestAddress(0x3C3E50u)};
         constexpr uint32_t kOkEntry = 28u, kCancelEntry = 29u;
         constexpr uint32_t kDiscOk[2] = {0x20u, 0x60u}, kDiscCancel[2] = {0x40u, 0x10u};
         constexpr uint32_t kRawCircle = 0x20u, kRawCross = 0x40u;
@@ -99,7 +100,7 @@ namespace kamite::menu_buttons
             return of;
         }
 
-        constexpr uint32_t kSePlay = 0x2CB8A0u, kSeManager = 0x5FEE00u, kSeBack = 0x161u; // the menus' sound call (0x161 back)
+        constexpr uint32_t kSePlay = guestAddress(0x2CB8A0u), kSeManager = guestAddress(0x5FEE00u), kSeBack = 0x161u; // the menus' sound call (0x161 back)
 
         bool isFace(uint16_t icon) { return icon <= 3u; }
         bool isIcon(uint16_t code) { return code <= 13u; } // the button icons (10 / 11, the sticks, stay as they are)
@@ -614,7 +615,7 @@ namespace kamite::menu_buttons
             const uint8_t mode = g_ram[player + 0x2F4u];
             if ((rd32(player + 0x250u) & 0x8000u) != 0u || mode > 2u || (mode == 0u && g_ram[player + 0x2F5u] == 0x2Bu))
                 return false;
-            const uint32_t game = rd32(0x3BD6E8u);
+            const uint32_t game = rd32(guestAddress(0x3BD6E8u));
             return !(ramPointer(game, 0x2000u) && g_ram[game + 0x1AD8u] != 0u); // a tutorial pop-up
         }
         // A sub screen is up (the pause menu and its pages, the shops, the save screen).
@@ -657,7 +658,7 @@ namespace kamite::menu_buttons
         // A tutorial pop-up is up.
         bool tutorialPopUp()
         {
-            const uint32_t game = rd32(0x3BD6E8u);
+            const uint32_t game = rd32(guestAddress(0x3BD6E8u));
             return ramPointer(game, 0x2000u) && g_ram[game + 0x1AD8u] != 0u;
         }
         std::atomic<PromptMode> g_promptMode{PromptMode::Menu}; // promptMode()

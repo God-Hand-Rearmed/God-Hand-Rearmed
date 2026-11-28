@@ -4,7 +4,7 @@ Run with python -I (standard library only). Paths default to this port tree:
   ISO      KAMITE_ISO, else the first .iso in game/ (read-only)   --iso (before the command)
   rel dir  build/snr2/rel/                (extract output)      --rel-dir
   out dir  build/snr2/out/<module>/       (emit output)         --out
-  boot ELF SLUS_215.03 from the ISO root  (import resolution)   --boot-elf
+  boot ELF named in SYSTEM.CNF           (import resolution)   --boot-elf
 
 Commands
   list                         the 81 .rel entries of GODHAND.FST (AFS index, size, sha256)
@@ -70,7 +70,7 @@ class Ctx:
                 with open(self.a.boot_elf, "rb") as f:
                     self._boot = f.read()
             else:
-                self._boot = self.disc.read_root_file("SLUS_215.03")
+                self._boot = self.disc.read_root_file(self.disc.boot_elf())
         return self._boot
 
     def registry(self):

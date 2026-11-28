@@ -18,6 +18,7 @@
 // sp+0x28 are about to be written to Gene's position, f0 already holds x) gives back Gene's own x / z when he is in
 // sprint + X / Y within a marked window's width and 1 m of its wall (of either face, with a depth), so the push-out
 // does nothing.
+#include "kamite/guest_address.h"
 #include "kamite/sprint_traversal.h"
 #include "kamite/paths.h"
 #include "kamite/debug_tools.h"
@@ -47,7 +48,7 @@ namespace kamite::sprint_traversal
 {
     namespace
     {
-        constexpr uint32_t kScroll = 0x5CAE50u;
+        constexpr uint32_t kScroll = guestAddress(0x5CAE50u);
         constexpr uint32_t kScrHeader = 0x00u, kScrGroups = 0x04u, kScrPolys = 0x14u;
         constexpr uint32_t kHdrGroupCount = 0x20u, kHdrPolyCount = 0x28u;
         constexpr uint32_t kGroupStride = 0x14u, kGroupFirst = 0x08u, kGroupCount = 0x0Au, kGroupName = 0x0Cu;

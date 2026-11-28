@@ -6,6 +6,7 @@
 #include "kamite/button_prompt_sheets.h"
 #include "kamite/crate_prompts.h"
 #include "kamite/disc_files.h"
+#include "kamite/language_assets.h"
 #include "kamite/log.h"
 #include "kamite/menu_buttons.h"
 #include "kamite/modern_controls.h"
@@ -47,14 +48,17 @@ namespace kamite::button_prompts
             uint32_t data; // offset from the core_usa.bin base (*(u32*)0x7479F8)
             uint32_t clut;
         };
-        constexpr SheetPlace kPlaces[kSheetCount] = {
-            {"text icons (texture 0x18)", sheets::kIconSheetData, sheets::kIconSheetClut},
-            {"action prompt (texture 0x0F)", sheets::kActionSheetData, sheets::kActionSheetClut},
-        };
+        using SheetPlaces = std::array<SheetPlace, kSheetCount>;
+        constexpr SheetPlaces sheetPlaces(language_assets::Core core)
+        {
+            return {{{"text icons (texture 0x18)", core.icons, core.icons + 0x4100u},
+                     {"action prompt (texture 0x0F)", core.action, core.action + 0x4100u}}};
+        }
+        constexpr auto kOriginalPlaces = sheetPlaces(language_assets::kUsCore);
         // sha256 prefixes of the disc's payloads (button_prompt_sheets.h).
         constexpr const char *kShaPrefix[kSheetCount] = {"4d625e757c635e93", "dc3f1442ad970cb2"};
         // The core block reaches at least to the end of the icon sheet's CLUT.
-        constexpr uint32_t kCoreSpan = sheets::kIconSheetClut + static_cast<uint32_t>(sheets::kClutBytes);
+        constexpr uint32_t kCoreSpan = kOriginalPlaces[0].clut + static_cast<uint32_t>(sheets::kClutBytes);
 
         // ---- originals: captured once on the EE thread, read-only after g_captured ----
         Payload g_origPayload[kSheetCount];
@@ -120,16 +124,16 @@ namespace kamite::button_prompts
             return value;
         }
 
-        bool coreOk(uint32_t core)
+        bool coreOk(uint32_t core, const SheetPlaces &places)
         {
-            return core >= 0x100000u && core <= PS2_RDRAM_SIZE - kCoreSpan && (core & 0xFu) == 0u;
+            return core >= 0x100000u && core <= PS2_RDRAM_SIZE - places[0].clut - sheets::kClutBytes && (core & 0xFu) == 0u;
         }
 
         // The sheet's TEX0 (data - 0xC0) is the 128x128 PSMT8 TBW 2 the design checked in every dump.
-        bool sheetThere(uint32_t core, int sheet)
+        bool sheetThere(uint32_t core, const SheetPlace &place)
         {
             uint64_t tex0;
-            std::memcpy(&tex0, g_ram + core + kPlaces[sheet].data - sheets::kTex0Offset, sizeof(tex0));
+            std::memcpy(&tex0, g_ram + core + place.data - sheets::kTex0Offset, sizeof(tex0));
             return tex0 == sheets::kSheetTex0;
         }
 
@@ -156,14 +160,14 @@ namespace kamite::button_prompts
             for (int i = 0; i < kSheetCount; ++i)
             {
                 Sha256 sha;
-                sha.update(data.data() + kPlaces[i].data, sheets::kPayloadBytes);
+                sha.update(data.data() + kOriginalPlaces[i].data, sheets::kPayloadBytes);
                 if (sha.finishHex().rfind(kShaPrefix[i], 0) != 0)
                     return false;
             }
             for (int i = 0; i < kSheetCount; ++i)
             {
-                std::memcpy(g_origPayload[i].data(), data.data() + kPlaces[i].data, sheets::kPayloadBytes);
-                std::memcpy(g_origClut[i].data(), data.data() + kPlaces[i].clut, sheets::kClutBytes);
+                std::memcpy(g_origPayload[i].data(), data.data() + kOriginalPlaces[i].data, sheets::kPayloadBytes);
+                std::memcpy(g_origClut[i].data(), data.data() + kOriginalPlaces[i].clut, sheets::kClutBytes);
                 g_known[i].push_back(fnv1a64(g_origPayload[i].data(), sheets::kPayloadBytes));
             }
             g_fromDisc = true;
@@ -172,7 +176,7 @@ namespace kamite::button_prompts
 
         // First sight of both sheets: the originals from the disc, or else from RAM, but only when RAM holds the disc's
         // (a savestate taken while patched would otherwise be taken for the original).
-        bool capture(uint32_t core)
+        bool capture(uint32_t core, const SheetPlaces &places)
         {
             static uint32_t nextTry = 0u;
             if (g_vblanks < nextTry)
@@ -192,7 +196,7 @@ namespace kamite::button_prompts
             }
             for (int i = 0; i < kSheetCount; ++i)
             {
-                const uint8_t *data = g_ram + core + kPlaces[i].data;
+                const uint8_t *data = g_ram + core + places[i].data;
                 Sha256 sha;
                 sha.update(data, sheets::kPayloadBytes);
                 if (sha.finishHex().rfind(kShaPrefix[i], 0) != 0)
@@ -201,15 +205,15 @@ namespace kamite::button_prompts
                     if (!warned)
                     {
                         warned = true;
-                        KM_WARN(Game, "button prompts: the " << kPlaces[i].name << " sheet is not the disc's; prompts keep the PS2 art");
+                        KM_WARN(Game, "button prompts: the " << places[i].name << " sheet is not the disc's; prompts keep the PS2 art");
                     }
                     return false;
                 }
             }
             for (int i = 0; i < kSheetCount; ++i)
             {
-                std::memcpy(g_origPayload[i].data(), g_ram + core + kPlaces[i].data, sheets::kPayloadBytes);
-                std::memcpy(g_origClut[i].data(), g_ram + core + kPlaces[i].clut, sheets::kClutBytes);
+                std::memcpy(g_origPayload[i].data(), g_ram + core + places[i].data, sheets::kPayloadBytes);
+                std::memcpy(g_origClut[i].data(), g_ram + core + places[i].clut, sheets::kClutBytes);
                 g_known[i].push_back(fnv1a64(g_origPayload[i].data(), sheets::kPayloadBytes));
             }
             g_captured.store(true, std::memory_order_release);
@@ -275,9 +279,10 @@ namespace kamite::button_prompts
         {
             ++g_vblanks;
             const uint32_t core = rd32(sheets::kCorePointer);
-            if (!coreOk(core) || !sheetThere(core, 0) || !sheetThere(core, 1))
+            const auto places = sheetPlaces(language_assets::core(rd32(game::GameWork::address(game::GameWork::kLanguage))));
+            if (!coreOk(core, places) || !sheetThere(core, places[0]) || !sheetThere(core, places[1]))
                 return;
-            if (!g_captured.load(std::memory_order_relaxed) && !capture(core))
+            if (!g_captured.load(std::memory_order_relaxed) && !capture(core, places))
                 return;
 
             std::shared_ptr<const Images> images;
@@ -297,7 +302,7 @@ namespace kamite::button_prompts
 
             for (int i = 0; i < kSheetCount; ++i)
             {
-                uint8_t *guest = g_ram + core + kPlaces[i].data;
+                uint8_t *guest = g_ram + core + places[i].data;
                 const uint8_t *want = images->patched[i] ? images->payload[i].data() : g_origPayload[i].data();
                 if (std::memcmp(guest, want, sheets::kPayloadBytes) == 0)
                     continue;
@@ -308,7 +313,7 @@ namespace kamite::button_prompts
                     if (!g_warnedForeign[i])
                     {
                         g_warnedForeign[i] = true;
-                        KM_WARN(Game, "button prompts: the " << kPlaces[i].name << " sheet holds unknown bytes; left alone");
+                        KM_WARN(Game, "button prompts: the " << places[i].name << " sheet holds unknown bytes; left alone");
                     }
                     continue;
                 }
@@ -318,7 +323,7 @@ namespace kamite::button_prompts
             {
                 // The CLUT follows its sheet: ours while patched (the yellow ramp), the disc's otherwise. Only a CLUT
                 // that is the disc's or one of ours is replaced.
-                uint8_t *guest = g_ram + core + kPlaces[i].clut;
+                uint8_t *guest = g_ram + core + places[i].clut;
                 const uint8_t *want = images->patched[i] ? images->clut[i].data() : g_origClut[i].data();
                 if (std::memcmp(guest, want, sheets::kClutBytes) == 0)
                     continue;

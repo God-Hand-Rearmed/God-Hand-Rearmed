@@ -1,3 +1,4 @@
+#include "kamite/guest_address.h"
 #include "kamite/message_guard.h"
 #include "kamite/function_hooks.h"
 #include "kamite/log.h"
@@ -11,8 +12,8 @@ namespace kamite::message_guard
 {
     namespace
     {
-        constexpr uint32_t kSetMessage = 0x002AF590u;   // cMessDrawFont_setMessage(drawer, id)
-        constexpr uint32_t kMessageManager = 0x003C23A4u; // cMessage: 16 bank pointers; id >> 12 picks the bank
+        constexpr uint32_t kSetMessage = guestAddress(0x002AF590u);   // cMessDrawFont_setMessage(drawer, id)
+        constexpr uint32_t kMessageManager = guestAddress(0x003C23A4u); // cMessage: 16 bank pointers; id >> 12 picks the bank
         constexpr uint32_t kEmptyCodes = 0x40u;         // codes checked: a real text never has 64 zero codes
         constexpr uint16_t kPageEnd = 0x8001u; // the game's own strings end with it; cMessCommon_isPageEndCode takes 0x80xx (0xA0xx only ends a line: measurePage then walked on)
         std::set<uint32_t> g_reported;

@@ -1,8 +1,8 @@
 """the game disc access for the SNR2 tool: ISO9660 root -> _DATA.AFS -> GODHAND.FST names.
 
 Read-only. Standard library only. Layouts (checked against the disc, Oct 17 2026):
-  ISO9660: PVD at sector 16; only the root directory is needed (SLUS_215.03, _DATA.AFS, GODHAND.FST).
-  AFS: "AFS\\0", u32 count (1445), then count x (u32 offset, u32 size), offsets relative to the AFS file start.
+  ISO9660: PVD at sector 16; only the root directory is needed (SYSTEM.CNF, the boot ELF, _DATA.AFS, GODHAND.FST).
+  AFS: "AFS\\0", u32 count, then count x (u32 offset, u32 size), offsets relative to the AFS file start.
   FST: "FST\\0", f32 1.0, u32 strings_off, u32 entries_off, NUL-terminated strings, then 12-byte entries
        (u8 type 1=dir 2=file 3=end, u8 flags, u16 size_hint, u32 str_off, u32 value); dir value = child-table offset
        inside the entry blob, file value = AFS index. The 81 .rel DLLs sit under dll/debugoptimize/.
@@ -67,6 +67,16 @@ class Disc:
         self.f.seek(lba * SECTOR)
         return self.f.read(size)
 
+    def boot_elf(self) -> str:
+        for line in self.read_root_file("SYSTEM.CNF").decode("ascii").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip().upper() == "BOOT2":
+                device, _, path = value.strip().partition(":")
+                name = path.lstrip("\\/").split(";", 1)[0].upper()
+                if device.lower() == "cdrom0" and name in self.root:
+                    return name
+        raise ValueError("SYSTEM.CNF does not name a boot ELF in the ISO root")
+
     def read_afs(self, index: int) -> bytes:
         off, size = self.afs_entries[index]
         if off + size > self.afs_size:
@@ -97,7 +107,9 @@ class Disc:
                 if etype == 3:
                     return
                 if etype == 1:
-                    walk(value, prefix + (name_at(so),), depth + 1)
+                    # A zero child offset represents an empty directory on the PAL disc.
+                    if value:
+                        walk(value, prefix + (name_at(so),), depth + 1)
                 elif etype == 2:
                     out.append(("/".join(prefix + (name_at(so),)), value))
                 else:

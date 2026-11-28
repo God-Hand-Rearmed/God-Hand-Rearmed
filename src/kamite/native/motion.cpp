@@ -9,6 +9,7 @@
 // everything first and computes the result, then writes it (a decline changes nothing), in the original's order where
 // an argument may alias what it writes.
 
+#include "kamite/guest_address.h"
 #include "kamite/native/native.h"
 #include "kamite/native/motion_core.h"
 #include "kamite/native/ee_ctx.h"
@@ -20,7 +21,7 @@ namespace kamite::native::motion
         namespace e = kamite::native::ee;
 
         constexpr uint32_t kOne = 0x3F800000u;
-        constexpr uint32_t kCoefficients = 0x3C3C90u; // _sceVu0ecossin's polynomial (the ELF's .data)
+        constexpr uint32_t kCoefficients = guestAddress(0x3C3C90u); // _sceVu0ecossin's polynomial (the ELF's .data)
 
         // ADDI's overflow trap (the libvu0 loops step their pointers with addi): never in plain RAM; declined.
         bool addiOverflows(uint32_t base, uint32_t step)
@@ -50,7 +51,7 @@ namespace kamite::native::motion
         }
 
         // ---- Adjust_theta_vec 0x1F7DA0 (a0 = an Euler vector, in place; asm, jr ra + nop) ------------------------------
-        constexpr uint32_t kAdjustTheta = 0x1F7DA0u, kThetaTable = 0x3BF110u;
+        constexpr uint32_t kAdjustTheta = guestAddress(0x1F7DA0u), kThetaTable = guestAddress(0x3BF110u);
         template <class Env>
         bool adjustThetaVec(Env &env, R5900Context *ctx)
         {
@@ -125,8 +126,8 @@ namespace kamite::native::motion
             Vec4 coefficients;
         };
         // MtxInitRotVec's switch: lw a0, 0x41EA00 + 4 * order; jr a0 (the ELF's .rodata; a different entry declines).
-        constexpr uint32_t kRotOrderTable = 0x41EA00u;
-        constexpr uint32_t kRotOrderCases[6] = {0x147788u, 0x1477B0u, 0x1477D8u, 0x147810u, 0x147848u, 0x147880u};
+        constexpr uint32_t kRotOrderTable = guestAddress(0x41EA00u);
+        constexpr uint32_t kRotOrderCases[6] = {guestAddress(0x147788u), guestAddress(0x1477B0u), guestAddress(0x1477D8u), guestAddress(0x147810u), guestAddress(0x147848u), guestAddress(0x147880u)};
         // order <= 5: a1 plain, word-aligned, clear of `clear` (the frames, the matrix the rotations build) and of
         // the coefficients' block; the coefficients below 2^62 (the rotMatrix native's checks).
         template <class Env>
@@ -165,7 +166,7 @@ namespace kamite::native::motion
 
         // ---- MtxInitRotVec 0x147728 (a0 = out, a1 = Euler angles, a2 = rotOrder; src/cod/00147728.c) ------------------
         // A 0x30 frame (s0, s1, ra), sceVu0RotMatrix's 0x30 below it (order 5). out & ~0xF throughout (sqc2 / lqc2).
-        constexpr uint32_t kInitRotVec = 0x147728u, kInitRotFrames = 0x60u;
+        constexpr uint32_t kInitRotVec = guestAddress(0x147728u), kInitRotFrames = 0x60u;
         template <class Env>
         bool initRotVec(Env &env, R5900Context *ctx)
         {
@@ -193,7 +194,7 @@ namespace kamite::native::motion
         // A 0x70 frame, buf at sp: MtxInitRotVec(buf, a2, a3 & 0xFF); MtxMultiply(a0, a1, buf). The frames below sp0:
         // its own, MtxInitRotVec's 0x30 and sceVu0RotMatrix's 0x30 (MtxMultiply's 0x10 lies inside them). buf is dead
         // stack: the native keeps it in registers.
-        constexpr uint32_t kMulRotVec = 0x147B60u, kMulRotFrames = 0xD0u;
+        constexpr uint32_t kMulRotVec = guestAddress(0x147B60u), kMulRotFrames = 0xD0u;
         template <class Env>
         bool mulRotVec(Env &env, R5900Context *ctx)
         {
@@ -229,7 +230,7 @@ namespace kamite::native::motion
 
         // ---- MtxMulScaleVec 0x147BF8 (a0 = out, a1 = A, a2 = a scale; src/cod/00147bb0.c) -----------------------------
         // A 0x70 frame, buf at sp: MtxInitScaleVec(buf, a2); MtxMultiply(a0, a1, buf) (its 0x10 frame below).
-        constexpr uint32_t kMulScaleVec = 0x147BF8u, kMulScaleFrames = 0x80u;
+        constexpr uint32_t kMulScaleVec = guestAddress(0x147BF8u), kMulScaleFrames = 0x80u;
         template <class Env>
         bool mulScaleVec(Env &env, R5900Context *ctx)
         {
@@ -394,7 +395,7 @@ namespace kamite::native::motion
 
         // ---- MtxMulTransVec 0x147B18 (a0 = out, a1 = A, a2 = t; src/cod/00137aa0.c) ----------------------------------
         // A 0x70 frame, buf at sp: MtxInitTransVec(buf, a2); MtxMultiply(a0, a1, buf) (its 0x10 below).
-        constexpr uint32_t kMulTransVec = 0x147B18u, kMulTransFrames = 0x80u;
+        constexpr uint32_t kMulTransVec = guestAddress(0x147B18u), kMulTransFrames = 0x80u;
         template <class Env>
         bool mulTransVec(Env &env, R5900Context *ctx)
         {
@@ -421,7 +422,7 @@ namespace kamite::native::motion
         // ---- MtxInitCoord 0x147A48 (a0 = out, a1 = t, a2 = angles, a3 = scale, t0 = rotOrder; src/cod/0012cc00.c) ---
         // A 0x50 frame: MtxInitTransVec(a0, a1); MtxMulRotVec(a0, a0, a2, t0 & 0xFF); MtxMulScaleVec(a0, a0, a3). The
         // angles and scale are read after a0 is written: they may not touch it (t only its first 0x30 bytes).
-        constexpr uint32_t kInitCoord = 0x147A48u, kInitCoordFrames = 0x50u + kMulRotFrames;
+        constexpr uint32_t kInitCoord = guestAddress(0x147A48u), kInitCoordFrames = 0x50u + kMulRotFrames;
         template <class Env>
         bool initCoord(Env &env, R5900Context *ctx)
         {
@@ -458,7 +459,7 @@ namespace kamite::native::motion
         // rot = rot +0x100 + rotAdd +0x130 (w = 1) in a 0x30 frame, Adjust_theta_vec(rot); MtxInitTransVec(part,
         // anchor *(part +0xD0)); MtxMulRotVec(part, part, rot, 0); MtxMulScaleVec(part, part, scale +0x110). The local
         // matrix is part +0x00..+0x3F; the anchor (normally part +0x30) is read after its first 0x30 bytes are written.
-        constexpr uint32_t kCalcLocal = 0x150138u, kCalcLocalFrames = 0x30u + kMulRotFrames;
+        constexpr uint32_t kCalcLocal = guestAddress(0x150138u), kCalcLocalFrames = 0x30u + kMulRotFrames;
         template <class Env>
         bool calcLocal(Env &env, R5900Context *ctx)
         {
@@ -489,7 +490,7 @@ namespace kamite::native::motion
         // ---- MtxInverse 0x147568 (a0 = out, a1 = in; asm, no frame, jr ra + nop) -----------------------------------------
         // The FPU reads a1's words, the VU its quadwords (a1 & ~0xF): a1 must be aligned for both to see the same rows.
         // All reads come before the writes (out may be in).
-        constexpr uint32_t kInverse = 0x147568u;
+        constexpr uint32_t kInverse = guestAddress(0x147568u);
         template <class Env>
         bool mtxInverse(Env &env, R5900Context *ctx)
         {
@@ -517,8 +518,8 @@ namespace kamite::native::motion
         // (motion_core twist(): about the axis at 0x3BD8B0 by part +0x150; the enemies' skeletons, parts 3, 4, 26, 29-36:
         // rung4-motion-map.md "The twist"). A 0xD0 frame, the deepest callee MtxMulRotVec's 0xD0 below it (the twist's
         // deepest, 0x159FC8 0x40 -> sinf 0x20 -> rem_pio2f 0x50, fits in it).
-        constexpr uint32_t kPartWorld = 0x1501D0u, kPartWorldFrames = 0xD0u + kMulRotFrames;
-        constexpr uint32_t kTwistAxis = 0x3BD8B0u, kCosTable = 0x3BF140u;
+        constexpr uint32_t kPartWorld = guestAddress(0x1501D0u), kPartWorldFrames = 0xD0u + kMulRotFrames;
+        constexpr uint32_t kTwistAxis = guestAddress(0x3BD8B0u), kCosTable = guestAddress(0x3BF140u);
         // The twist's inputs, read after the world matrix and scaleCalc are written (the tables clear of the part and the
         // frames, which the original writes before it reads them), and the twist applied to world. calls: as twist().
         template <class Env>
@@ -604,7 +605,7 @@ namespace kamite::native::motion
         }
 
         // ==== M1's blend batch: func_00156D70 fused (its helpers inline), and the quaternion helpers on their own =====
-        constexpr uint32_t kAtanTable = 0x42C350u, kNextTable = 0x41EE48u;
+        constexpr uint32_t kAtanTable = guestAddress(0x42C350u), kNextTable = guestAddress(0x41EE48u);
         // capVu0Atan2's coefficients (c0..c7, pi/4) and 0x15A190's {1, 2, 0}: read as the originals read them; a different
         // next table declines (it would index past the 3x3).
         template <class Env>
@@ -627,7 +628,7 @@ namespace kamite::native::motion
         // A 0x1E0 frame; the deepest callee chain slerp 0x70 -> sinf 0x20 -> rem_pio2f 0x50 below it. A and B are read
         // whole before out is written (out may be either); all three quadword-aligned (lqc2 / sqc2 and the FPU's swc1 must
         // address the same words), clear of the frames.
-        constexpr uint32_t kBlend = 0x156D70u, kBlendFrames = 0x1E0u + 0xE0u;
+        constexpr uint32_t kBlend = guestAddress(0x156D70u), kBlendFrames = 0x1E0u + 0xE0u;
         template <class Env>
         bool blendNative(Env &env, R5900Context *ctx)
         {
@@ -656,7 +657,7 @@ namespace kamite::native::motion
         // ---- func_0015A6A0 (a0 = out, a1 = q1, a2 = q2, f12 = t; asm): slerp ---------------------------------------------
         // A 0x70 frame, sinf's 0x20 and rem_pio2f's 0x50 below. out[k] is written after q1[k] / q2[k] are read and before
         // q1[k + 1]: out may be q1 or q2, never a partial overlap.
-        constexpr uint32_t kSlerp = 0x15A6A0u, kSlerpFrames = 0xE0u;
+        constexpr uint32_t kSlerp = guestAddress(0x15A6A0u), kSlerpFrames = 0xE0u;
         bool sameOrApart(uint32_t a, uint32_t b) { return a == b || !e::overlaps(a, 16u, b, 16u); }
         template <class Env>
         bool slerpNative(Env &env, R5900Context *ctx)
@@ -688,7 +689,7 @@ namespace kamite::native::motion
 
         // ---- func_0015A190 (a0 = q, a1 = m; asm): a quaternion from m's 3x3 ----------------------------------------------
         // A 0x80 frame. q is written between m's reads: q may not touch m's 3x3 words (+0x00..+0x2B).
-        constexpr uint32_t kMatToQuat = 0x15A190u, kMatToQuatFrame = 0x80u;
+        constexpr uint32_t kMatToQuat = guestAddress(0x15A190u), kMatToQuatFrame = 0x80u;
         template <class Env>
         bool matToQuatNative(Env &env, R5900Context *ctx)
         {
@@ -721,7 +722,7 @@ namespace kamite::native::motion
         }
 
         // ---- MtxInitRotQuaternion 0x1478A8 (a0 = out, a1 = q; asm, no frame): q is read whole first ------------------------
-        constexpr uint32_t kQuatToMat = 0x1478A8u;
+        constexpr uint32_t kQuatToMat = guestAddress(0x1478A8u);
         template <class Env>
         bool quatToMatNative(Env &env, R5900Context *ctx)
         {
@@ -746,7 +747,7 @@ namespace kamite::native::motion
         // ==== M3 (batch 1): the Hermite track (the pose's kind-1 interpolator) and its half-float unpacks ============
         // Called by the pose through its table at 0x3BD910 (jalr) and by each other (jal); caller_scan (ELF + DLLs, the
         // table's 27 jalr sites): no caller reads a scratch register after them.
-        constexpr uint32_t kHalf = 0x156508u, kHalf4 = 0x156550u, kHalfTable = 0x41EDF0u, kTrack = 0x158CD0u;
+        constexpr uint32_t kHalf = guestAddress(0x156508u), kHalf4 = guestAddress(0x156550u), kHalfTable = guestAddress(0x41EDF0u), kTrack = guestAddress(0x158CD0u);
         // ---- func_00156508 (a0 = a 16-bit float; asm, jr ra + nop): f0 = halfBits(a0) -----------------------------------
         template <class Env>
         bool halfNative(Env &env, R5900Context *ctx)
@@ -823,7 +824,7 @@ namespace kamite::native::motion
         // A decline (anything read outside plain RAM, on the cursor or in the stack window the original's frames cover,
         // an unaligned access, a divide by a 0 span, a value past FLT_MAX - 1 ulp, a walk that never ends) changes nothing;
         // else the cursor's 0x20 bytes are written once at the end (the original writes only them).
-        constexpr uint32_t kReadHeader = 0x1599B0u, kDecode = 0x159AD0u, kDecodeKeys = 0x159DA0u;
+        constexpr uint32_t kReadHeader = guestAddress(0x1599B0u), kDecode = guestAddress(0x159AD0u), kDecodeKeys = guestAddress(0x159DA0u);
         // stack windows: 0x159DA0 0x50; readHeader 0x10 + 0x50; 0x159AD0 0x50 + readHeader's
         constexpr uint32_t kDecodeKeysFrame = 0x50u, kReadHeaderFrame = 0x60u, kDecodeFrame = 0xB0u;
         template <class Env>
@@ -899,7 +900,7 @@ namespace kamite::native::motion
         // ---- func_00158FC8 (a0 = the motion, a1 = its record, f12 = t; asm, a leaf: no frame, no calls): f0 ------------
         // record: +2 the key count n (lhu), +8 the track's offset (lw); track = a0 + it (addu): six f32 then n 8-byte keys
         // (motion_core kind3Sample). Reads only. The record and the track word-aligned (lw / lwc1), plain RAM.
-        constexpr uint32_t kKind3 = 0x158FC8u;
+        constexpr uint32_t kKind3 = guestAddress(0x158FC8u);
         template <class Env>
         bool kind3Native(Env &env, R5900Context *ctx)
         {
@@ -929,8 +930,8 @@ namespace kamite::native::motion
         // ==== M5 (batch 1): matrix to Euler func_00147C88 and its helpers =============================================
         // caller_scan (ELF + 81 DLLs): capVu0Atan2 132 + 2, capVu0Acos 12, MtxGetScaleVec 3, asinf's wrapper 8, 0x147C88 66
         // sites; none reads a scratch register after the call, no j, no code pointer.
-        constexpr uint32_t kMatToEuler = 0x147C88u, kScaleVec = 0x148160u, kAtan2 = 0x1F8180u, kAcos = 0x1F8140u,
-                           kAsinf = 0x3A1B78u, kLibVersion = 0x45F024u, kEulerCases = 0x41EA20u;
+        constexpr uint32_t kMatToEuler = guestAddress(0x147C88u), kScaleVec = guestAddress(0x148160u), kAtan2 = guestAddress(0x1F8180u), kAcos = guestAddress(0x1F8140u),
+                           kAsinf = guestAddress(0x3A1B78u), kLibVersion = guestAddress(0x45F024u), kEulerCases = guestAddress(0x41EA20u);
         template <class Env>
         bool atanCoefficients(Env &env, float c[9])
         {
@@ -1051,7 +1052,7 @@ namespace kamite::native::motion
         template <class Env>
         bool matToEulerNative(Env &env, R5900Context *ctx)
         {
-            static constexpr uint32_t kCases[6] = {0x147CF8u, 0x147DA0u, 0x147E5Cu, 0x147F14u, 0x147FB4u, 0x148070u};
+            static constexpr uint32_t kCases[6] = {guestAddress(0x147CF8u), guestAddress(0x147DA0u), guestAddress(0x147E5Cu), guestAddress(0x147F14u), guestAddress(0x147FB4u), guestAddress(0x148070u)};
             uint32_t frame, lib, cases;
             const uint32_t sp0 = e::u32(ctx, e::sp), order = e::u32(ctx, e::a2) & 0xFFu;
             float m[12], s[3], c[9], out[3];
@@ -1239,7 +1240,7 @@ namespace kamite::native::motion
         // A 0x60 frame: the model matrix; objFlags bit 2 = (0 < blend) (c.lt.s); then per part (partNum, re-read each
         // turn; next +0x144 read in the loop's delay slot): Adjust_theta_vec(part +0x100); calcLocal unless 0x8; the blend
         // when 0 < blend (re-read) and not 0x100000 and the model not near (0x20); the join unless 0x10.
-        constexpr uint32_t kCalcParts = 0x149EB8u, kCalcPartsFrame = 0x60u;
+        constexpr uint32_t kCalcParts = guestAddress(0x149EB8u), kCalcPartsFrame = 0x60u;
         constexpr uint32_t kCalcPartsWindow = kCalcPartsFrame + kBlendFrames; // the deepest callee: the blend (0x2C0)
         constexpr int kPartLimit = 255; // partNum is a byte
         template <class Env>
@@ -1301,7 +1302,7 @@ namespace kamite::native::motion
         // 0x10: when 0 < blend and not 0x100000, MtxInverse(frame, parent world) and sceVu0MulMatrix(frame, frame, the
         // part's world) into its frame (never read again: dead stack, charged only; their reads must be plain RAM), then
         // the blend; then the join. A 0xA0 frame.
-        constexpr uint32_t kCalcWorldParts = 0x14A038u, kCalcWorldFrame = 0xA0u;
+        constexpr uint32_t kCalcWorldParts = guestAddress(0x14A038u), kCalcWorldFrame = 0xA0u;
         constexpr uint32_t kCalcWorldWindow = kCalcWorldFrame + kBlendFrames;
         template <class Env>
         bool calcWorldPartsNative(Env &env, R5900Context *ctx)
@@ -1382,8 +1383,8 @@ namespace kamite::native::motion
         // tracks read in place); the callees run their checked natives' bodies (decode, Adjust_theta_vec) or cores (the
         // Hermite, kind 3) inline, each jal / jalr charged, each taken back-edge a checkpoint. A 0xD0 frame; the deepest
         // callee 0x159AD0 (0xB0).
-        constexpr uint32_t kPose = 0x158328u, kPoseFrame = 0xD0u, kPoseWindow = kPoseFrame + kDecodeFrame;
-        constexpr uint32_t kKindTable = 0x3BD910u, kGetField = 0x158CC8u, kZero2 = 0x158FB8u, kZero6 = 0x159490u;
+        constexpr uint32_t kPose = guestAddress(0x158328u), kPoseFrame = 0xD0u, kPoseWindow = kPoseFrame + kDecodeFrame;
+        constexpr uint32_t kKindTable = guestAddress(0x3BD910u), kGetField = guestAddress(0x158CC8u), kZero2 = guestAddress(0x158FB8u), kZero6 = guestAddress(0x159490u);
         constexpr uint32_t kSign = 0x80000000u;
         template <class Env>
         struct Pose
@@ -1714,7 +1715,7 @@ namespace kamite::native::motion
         // ==== M5 batch 2: the IK leaves (claude/rung4-motion-map.md "M5 batch 2") =====================================
         // caller_scan (ELF + 81 DLLs): aimIkPart 1, capVu0ApplyMatrixXYZ 14, Quat_rotatePoint 4 (v0 taken as scratch too),
         // 0x15ABA0 1 sites; none reads a scratch register after the call, no j, no code pointer.
-        constexpr uint32_t kApplyXyz = 0x1F8350u, kQuatRotate = 0x15ADA0u, kLookQuat = 0x15ABA0u, kAimIkPart = 0x153808u;
+        constexpr uint32_t kApplyXyz = guestAddress(0x1F8350u), kQuatRotate = guestAddress(0x15ADA0u), kLookQuat = guestAddress(0x15ABA0u), kAimIkPart = guestAddress(0x153808u);
 
         // ---- capVu0ApplyMatrixXYZ 0x1F8350 (a0 = out, a1 = m, a2 = v; src/cod/001f8350.c; a leaf, jr ra + nop) -----------
         // vf4 = v, vf5-vf7 = m's rows 0-2, ACC / vf8 = applyXyz, out = vf8 (lqc2 / sqc2: every address & ~0xF). v and the
@@ -1894,8 +1895,8 @@ namespace kamite::native::motion
         // its copy, the second rotation (capVu0Cos's table read again), MtxInitRotQuaternion(B +0x80, qb) and
         // sceVu0ApplyMatrix(*(B +0xF0), A +0x80, *(B +0xD0)), each reading what the earlier ones wrote (a JournalEnv). The
         // debug bit (0x747A2C & 1: a debug byte scales the reach, the draws are stubs) declines.
-        constexpr uint32_t kIkSolve = 0x153158u, kIkSolveFrame = 0x130u, kIkSolveWindow = kIkSolveFrame + kLookQuatWindow;
-        constexpr uint32_t kIkDebugWord = 0x747A2Cu, kIkXAxis = 0x3BD8A0u;
+        constexpr uint32_t kIkSolve = guestAddress(0x153158u), kIkSolveFrame = 0x130u, kIkSolveWindow = kIkSolveFrame + kLookQuatWindow;
+        constexpr uint32_t kIkDebugWord = guestAddress(0x747A2Cu), kIkXAxis = guestAddress(0x3BD8A0u);
         template <class Env>
         bool ikSolveNative(Env &env, R5900Context *ctx)
         {
@@ -1994,9 +1995,9 @@ namespace kamite::native::motion
             registerFunction(fn);
         };
         add("Adjust_theta_vec", kAdjustTheta, &adjustThetaVec<RealEnv>, &adjustThetaVec<ShadowEnv>, true);
-        add("MtxInitTransVec", 0x1476D0u, &initTransVec<RealEnv>, &initTransVec<ShadowEnv>, true);
+        add("MtxInitTransVec", guestAddress(0x1476D0u), &initTransVec<RealEnv>, &initTransVec<ShadowEnv>, true);
         add("MtxInitRotVec", kInitRotVec, &initRotVec<RealEnv>, &initRotVec<ShadowEnv>, true);
-        add("MtxInitScaleVec", 0x147A08u, &initScaleVec<RealEnv>, &initScaleVec<ShadowEnv>, true);
+        add("MtxInitScaleVec", guestAddress(0x147A08u), &initScaleVec<RealEnv>, &initScaleVec<ShadowEnv>, true);
         add("MtxMulRotVec", kMulRotVec, &mulRotVec<RealEnv>, &mulRotVec<ShadowEnv>, true);
         add("MtxMulScaleVec", kMulScaleVec, &mulScaleVec<RealEnv>, &mulScaleVec<ShadowEnv>, true);
         // M1 batch 2: MtxMulTransVec, MtxInverse and func_001501D0 checked since K's 17:31 Twice of d8151b0 (0.18M /

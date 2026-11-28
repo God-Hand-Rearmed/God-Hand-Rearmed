@@ -35,6 +35,7 @@
 // SetLayerCollEnable matches), +0xC -> vertices (3 floats), +0x14 -> polygons (0x14 each: +0..+6 u16 vertex indices,
 // +0xC u16 attribute record, +0x10 flags: bit 0 a quad, bit 1 switched off). Objects switch the group named like
 // themselves (their name at +0x540) through cOmBase_setScrSollEnable 0x1B7680; the panel's ticks do the same write.
+#include "kamite/guest_address.h"
 #include "kamite/hitbox_overlay.h"
 #include "kamite/game_layout.h"
 #include "kamite/log.h"
@@ -63,7 +64,7 @@ namespace kamite::hitbox_overlay
 {
     namespace
     {
-        constexpr uint32_t kCollisionManager = 0x5E8040u; // D_005E8040
+        constexpr uint32_t kCollisionManager = guestAddress(0x5E8040u); // D_005E8040
         constexpr uint32_t kRecordStride = 0x270u;        // func_002BA178(mgr, 0x26C, 2)
         constexpr uint32_t kMaxRecords = 2048u;
         constexpr uint32_t kRecFlags = 0x00u, kRecGroup = 0x10u, kRecShape = 0x34u, kRecShapeEmbedded = 0xE0u;
@@ -88,7 +89,7 @@ namespace kamite::hitbox_overlay
         std::atomic<bool> g_dllTooOld{false};
         std::atomic<bool> g_haveMatrix{false};
         // Stage collision.
-        constexpr uint32_t kScroll = 0x5CAE50u; // cCollisionScroll D_005CAE50
+        constexpr uint32_t kScroll = guestAddress(0x5CAE50u); // cCollisionScroll D_005CAE50
         constexpr uint32_t kScrHeader = 0x00u, kScrGroups = 0x04u, kScrAttrs = 0x08u, kScrVerts = 0x0Cu, kScrPolys = 0x14u;
         constexpr uint32_t kHdrGroupCount = 0x20u, kHdrPolyCount = 0x28u;
         constexpr uint32_t kGroupStride = 0x14u, kGroupFirst = 0x08u, kGroupCount = 0x0Au, kGroupName = 0x0Cu;
@@ -125,7 +126,7 @@ namespace kamite::hitbox_overlay
 
         // Enemy labels (K, Nov 8: naming enemies in punish feedback): above each live enemy its model file, body type
         // and size (punish_fit::describe), the one in Gene's punish also the punish and what its fit does (yellow).
-        constexpr uint32_t kEnemyList = 0x5864F0u + 0x500u; // cEmManage: the first used slot ({+4 next, +8 object})
+        constexpr uint32_t kEnemyList = guestAddress(0x5864F0u) + 0x500u; // cEmManage: the first used slot ({+4 next, +8 object})
         std::atomic<bool> g_labels{false};
         std::vector<float> g_labelXY;     // game thread
         std::vector<uint32_t> g_labelColors;

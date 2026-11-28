@@ -13,7 +13,7 @@
 //   mods/<name>/<x.afs>/<entry>  one entry of an archive (bgm/bgm00.afs/12.ogg, se/ev/ev01.afs/ev01_cut00.wav): by
 //                                its stored name or number; audio converted to the game's ADX (step 2)
 //   mods/<name>/textures/        PCSX2 replacement images (ahead of the Texture Pack Folder): a texture pack is a mod.
-//                                Also found as replacements/ or SLUS-21503/replacements/ (a PCSX2 pack as shipped),
+//                                Also found as replacements/ or <disc serial>/replacements/ (a PCSX2 pack as shipped),
 //                                or one folder deeper (a zip that unpacks into a folder of its own name); not game files
 //   mods/<name>/patches/*.pnach  PCSX2 patches
 //   mods/<name>/characters/      characters (step 4; not game files)

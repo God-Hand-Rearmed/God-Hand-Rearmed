@@ -11,7 +11,7 @@ screen, with as much or as little of our own nonsense as you want.
 > [!WARNING]
 > **Beta!** Plays from the first punch to the credits, but expect the odd bug. Found one? [Tell us](#found-a-bug).
 
-> **No game files included!** Play your own damn copy! (USA, SLUS-21503; see [DISC_HASHES.md](DISC_HASHES.md)).
+> **No game files included!** Play your own damn copy! The release builds use the USA disc (SLUS-21503). You can also build the port from the European disc (SLES-54490). See [Building from the PAL disc](docs/BUILDING.md#building-from-the-pal-disc) and [disc hashes](DISC_HASHES.md).
 
 <!-- MEDIA: assets/readme/hero.gif — the hero shot: a fight at 60 FPS, widescreen -->
 
@@ -383,8 +383,8 @@ Every option, with the same help text you'll see in the launcher and in game.
 GHR ships no game assets or disc files. It only runs with a disc image you dumped from your own damn copy.
 
 **Which disc?**
-The USA release (SLUS-21503). Others may work; that's the one it's tested with. [DISC_HASHES.md](DISC_HASHES.md) has
-the checksums.
+The distributed builds use the USA release (SLUS-21503). The European release (SLES-54490) uses a separate build.
+See [disc hashes](DISC_HASHES.md) and [Building from the PAL disc](docs/BUILDING.md#building-from-the-pal-disc).
 
 **Why is the screen black for a while on the first start?**
 The shaders are being compiled for your GPU. Once. After that it's quick. On Linux and the Steam Deck a "Preparing

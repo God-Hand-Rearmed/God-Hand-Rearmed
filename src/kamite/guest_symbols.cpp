@@ -15,7 +15,11 @@ namespace kamite::symbols
         };
         constexpr Range kFunctions[] = {
 #define X(start, end, name) {start, end, name},
+#if defined(KAMITE_PAL)
+#include "kamite_pal_function_names.inc"
+#else
 #include "kamite_function_names.inc"
+#endif
 #undef X
         };
     }

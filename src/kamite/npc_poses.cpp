@@ -35,6 +35,7 @@
 // Which actors lean: npc_poses.txt next to the exe, one line per actor (room, the place it first started the idle in
 // centimetres, and the adjustments). The F2 menu's NPCs tab edits the nearest actor and saves the file. Without that
 // file, resources/npc_poses.txt (shipped: the casino's bystanders) is used.
+#include "kamite/guest_address.h"
 #include "kamite/npc_poses.h"
 #include "kamite/paths.h"
 #include "kamite/npc_motions.inc"
@@ -76,7 +77,7 @@ namespace kamite::npc_poses
         namespace fs = std::filesystem;
         using namespace kamite::game;
 
-        constexpr uint32_t kStartMotion = 0x002A8578u; // func_002A8578: (actor, motion, events, ...)
+        constexpr uint32_t kStartMotion = guestAddress(0x002A8578u); // func_002A8578: (actor, motion, events, ...)
         constexpr uint32_t kSlotBase = 0x00084000u;
         constexpr uint32_t kSlotSize = 0x4000u;                                      // one motion
         constexpr uint32_t kSlotCount = (0x000FC000u - kSlotBase) / (2 * kSlotSize); // 15 posed NPCs, two halves each

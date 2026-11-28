@@ -1,4 +1,5 @@
 // The file layer: game files replaced whole, served at the read (see file_layer.h).
+#include "kamite/guest_address.h"
 #include "kamite/file_layer.h"
 #include "kamite/disc_files.h"
 #include "kamite/function_hooks.h"
@@ -19,28 +20,28 @@ namespace kamite::file_layer
 {
     namespace
     {
-        constexpr uint32_t kFnameRange = 0x00324640u;  // ADXF_GetFnameRangeEx
-        constexpr uint32_t kStreamBind = 0x00327E88u;  // ADXSTM's bind (the fields; under ADXSTM_BindFile / Nw)
-        constexpr uint32_t kFstSize = 0x001FFD98u;     // BuildPackedAddr_1FFD98: a path table entry's size
-        constexpr uint32_t kReadToBuffer = 0x00200B88u; // cDvd_ReadToBuffer
-        constexpr uint32_t kLoadEntry = 0x001FFD00u;    // LoadEntryByValue_1FFD00 (FileBuf_init's fonts)
-        constexpr uint32_t kMemoryAlloc = 0x0030EE08u;  // _MemoryAlloc(a0 size, a1 alignment, a2 cHeap *)
+        constexpr uint32_t kFnameRange = guestAddress(0x00324640u);  // ADXF_GetFnameRangeEx
+        constexpr uint32_t kStreamBind = guestAddress(0x00327E88u);  // ADXSTM's bind (the fields; under ADXSTM_BindFile / Nw)
+        constexpr uint32_t kFstSize = guestAddress(0x001FFD98u);     // BuildPackedAddr_1FFD98: a path table entry's size
+        constexpr uint32_t kReadToBuffer = guestAddress(0x00200B88u); // cDvd_ReadToBuffer
+        constexpr uint32_t kLoadEntry = guestAddress(0x001FFD00u);    // LoadEntryByValue_1FFD00 (FileBuf_init's fonts)
+        constexpr uint32_t kMemoryAlloc = guestAddress(0x0030EE08u);  // _MemoryAlloc(a0 size, a1 alignment, a2 cHeap *)
         // _MemoryAlloc's callers whose buffer holds one file: cDvd_ReadAlloc (jal 0x200D88) and ReadAllocSized
         // (0x200EC0) keep their job in s0 (+8 its archive index); FileBuf_init (0x2E1378) allocates 4 KB for a font.
-        constexpr uint32_t kReadAllocRa = 0x00200D90u, kReadAllocSizedRa = 0x00200EC8u, kFontBufferRa = 0x002E1380u;
+        constexpr uint32_t kReadAllocRa = guestAddress(0x00200D90u), kReadAllocSizedRa = guestAddress(0x00200EC8u), kFontBufferRa = guestAddress(0x002E1380u);
         // The DLL slot heaps (function_hooks.cpp): a room DLL's read stays where that redirect put it.
-        constexpr uint32_t kSlotDescBegin = 0x00798000u, kSlotDescEnd = 0x00798030u;
+        constexpr uint32_t kSlotDescBegin = guestAddress(0x00798000u), kSlotDescEnd = guestAddress(0x00798030u);
         // Buffers made once that a read fills (cDvd_ReadToBuffer from these returns), and where the game keeps them:
         // the player's model and motion files (func_0030D8E0; heap A blocks of 0x1E6800 / 0x19800 from func_0030D5C8).
         struct FixedBuffer
         {
             uint32_t ra, pointer;
         };
-        constexpr FixedBuffer kFixedBuffers[] = {{0x0030D994u, 0x00752C38u}, {0x0030D9DCu, 0x00752C3Cu}};
-        constexpr uint32_t kFstTable = 0x00580D40u;    // the path table (func_001FF858)
-        constexpr uint32_t kDvdRomName = 0x004545B0u;  // "DVD-ROM" in DVCI's data: the whole disc
+        constexpr FixedBuffer kFixedBuffers[] = {{guestAddress(0x0030D994u), guestAddress(0x00752C38u)}, {guestAddress(0x0030D9DCu), guestAddress(0x00752C3Cu)}};
+        constexpr uint32_t kFstTable = guestAddress(0x00580D40u);    // the path table (func_001FF858)
+        constexpr uint32_t kDvdRomName = guestAddress(0x004545B0u);  // "DVD-ROM" in DVCI's data: the whole disc
         constexpr uint32_t kAfsPartition = 0u;         // _DATA.AFS's CRI partition
-        constexpr uint32_t kPartitionTable = 0x003EB308u; // CRI's partition pointers by id (+0x10 the AFS file's name)
+        constexpr uint32_t kPartitionTable = guestAddress(0x003EB308u); // CRI's partition pointers by id (+0x10 the AFS file's name)
 
         std::map<std::string, Replaced> g_replaced;          // disc path -> replacement
         std::unordered_map<uint32_t, Replaced> g_byIndex;    // archive index -> replacement

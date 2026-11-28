@@ -1,3 +1,4 @@
+#include "kamite/guest_address.h"
 #include "kamite/bone_tweaks.h"
 #include "kamite/body_detail.h"
 #include "kamite/character_mods.h"
@@ -32,8 +33,8 @@ namespace kamite::bone_tweaks
     {
         using namespace kamite::game;
 
-        constexpr uint32_t kGetMeshPtr = 0x0014B6F8u;    // cModel_getMeshPtr(model, index)
-        constexpr uint32_t kTransCallSite = 0x0014A4C0u; // the return address of its first call in cModel_Trans
+        constexpr uint32_t kGetMeshPtr = guestAddress(0x0014B6F8u);    // cModel_getMeshPtr(model, index)
+        constexpr uint32_t kTransCallSite = guestAddress(0x0014A4C0u); // the return address of its first call in cModel_Trans
         constexpr uint32_t kPartsFirst = 0x144u, kPartNext = 0x144u, kPartMtx = 0x80u, kPartNum = 0x2B4u;
         constexpr uint32_t kMeshHead = 0x25Cu, kNodeNext = 0x404u, kNodeFlags = 0x380u, kNodeInfo = 0x414u, kInfoName = 0x8u;
         struct Saved

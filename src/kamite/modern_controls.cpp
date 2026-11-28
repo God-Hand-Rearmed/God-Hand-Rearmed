@@ -47,6 +47,7 @@
 //
 // Directions: the camera's yaw is in Gene's convention (the original camera's yaw is his + the offset at +0x414),
 // "right" on the stick is the direction a camera turned right by the stick would face (yaw decreasing).
+#include "kamite/guest_address.h"
 #include "kamite/modern_controls.h"
 
 #include "kamite/hotkeys.h"
@@ -97,7 +98,7 @@ namespace kamite::modern
         constexpr int64_t kTapMs = 200;                        // Hold to Cam: a shorter L1 press is the quick turn
         constexpr float kFightRange = 3.0f;                    // Hold's Auto: still in the fight while an enemy is this close
         constexpr int64_t kFightLingerMs = 1500;               // ... or was, this long ago
-        constexpr uint32_t kEnemyList = 0x5864F0u + 0x500u;    // cEmManage D_005864F0: the first used slot
+        constexpr uint32_t kEnemyList = guestAddress(0x5864F0u) + 0x500u;    // cEmManage D_005864F0: the first used slot
         constexpr float kTurnRate = 900.0f * (3.14159265f / 180.0f); // Gene turned toward the stick, radians a second
         constexpr uint32_t kPlayerPointer = game::GameWork::address(game::GameWork::kPlayerObj); // GameWork.playerObj (Getplayer)
 
@@ -140,7 +141,7 @@ namespace kamite::modern
         // (A case's pad section is recorded after this filter: T2's shows the turned stick sweeping down -> left -> up
         // for one push up, so its replay keeps the old behaviour; only live play shows the fix.)
         std::atomic<bool> g_controlsOff{false};
-        constexpr uint32_t kControlWord = 0x747A78u, kControlsOffBits = 0xC2000000u;
+        constexpr uint32_t kControlWord = guestAddress(0x747A78u), kControlsOffBits = 0xC2000000u;
         std::atomic<float> g_moveYaw{0.0f};     // that direction (world yaw)
         std::atomic<uint32_t> g_recenter{0};    // bumped by each quick turn
         std::atomic<float> g_pitchFloor{-1.2f}; // the lowest extra pitch that keeps the camera above the ground

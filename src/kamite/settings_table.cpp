@@ -1,6 +1,7 @@
 #include "kamite/settings_table.h"
 
 #include "kamite/camera_presets.h"
+#include "kamite/game_disc.h"
 #include "kamite/ini_file.h"
 
 #include <cctype>
@@ -388,7 +389,8 @@ namespace kamite::settings
 
         // ---- Gameplay -------------------------------------------------------------------------------------------
         live(toggle(Tab::Gameplay, "Speed & Feed", "60 FPS",
-                    "Play at a smooth sexy silky 60FPS.\nLeave OFF if you want the OG experience.", "Game",
+                    kPalBuild ? "Play at 60 FPS. For 60 Hz video, select NTSC in the disc's startup menu."
+                              : "Play at a smooth sexy silky 60FPS.\nLeave OFF if you want the OG experience.", "Game",
                     "Fps60", false)),
         // One Control Style per device (K, Nov 16): the one in effect is the device used last.
         live(toggle(Tab::Gameplay, "Move & Groove", "Click-Stick Dash",

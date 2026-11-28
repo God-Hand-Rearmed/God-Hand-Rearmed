@@ -14,6 +14,7 @@
 // threads stay waiting, as during the spin). The loop's next checkpoint then takes the interrupt, the handler raises
 // the counter, and the loop ends as before. While a movie plays the spin stays: the poll feeds the player every time
 // round.
+#include "kamite/guest_address.h"
 #include "kamite/frame_wait.h"
 #include "kamite/game_layout.h"
 #include "kamite/log.h"
@@ -26,10 +27,10 @@ namespace kamite
 {
     namespace
     {
-        constexpr uint32_t kMovieManager = 0x5E79D0u;    // D_005E79D0 (cMovie)
+        constexpr uint32_t kMovieManager = guestAddress(0x5E79D0u);    // D_005E79D0 (cMovie)
         constexpr uint32_t kMoviePolls = 0x14u;          // byte: a track played this frame (func_002B4A50)
-        constexpr uint32_t kVblankCount = 0x753D80u;     // raised by the vblank-start handler func_0030B148
-        constexpr uint32_t kTimerCount = 0x753D88u;      // raised by the timer-0 handler at 0x30D190
+        constexpr uint32_t kVblankCount = guestAddress(0x753D80u);     // raised by the vblank-start handler func_0030B148
+        constexpr uint32_t kTimerCount = guestAddress(0x753D88u);      // raised by the timer-0 handler at 0x30D190
         constexpr uint32_t kTargetWord = game::GameWork::address(0x570u);
         constexpr uint32_t kTargetByte = game::GameWork::address(game::GameWork::kVblankDivider);
 

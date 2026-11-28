@@ -1,5 +1,6 @@
 // Full-resolution versions of the textures the port changes. See hd_textures.h.
 #include "kamite/hd_textures.h"
+#include "kamite/game_disc.h"
 
 #include "kamite/log.h"
 #include "runtime/gs/gs_pcsx2_backend.h"
@@ -140,9 +141,9 @@ namespace kamite::hd_textures
         {
             fs::path base = exeDir;
             for (int up = 0; up < 4 && !base.empty(); ++up, base = base.parent_path())
-                if (fs::is_directory(base / "textures" / "SLUS-21503" / "replacements", ec))
+                if (fs::is_directory(base / "textures" / kSerial / "replacements", ec))
                 {
-                    pack = base / "textures" / "SLUS-21503" / "replacements";
+                    pack = base / "textures" / kSerial / "replacements";
                     break;
                 }
         }

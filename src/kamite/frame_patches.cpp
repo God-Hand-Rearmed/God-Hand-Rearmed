@@ -32,6 +32,8 @@
 // The frame hook runs before the instruction at 0x30ADF4 (lw v0,0x3D84(s3)), right after the main loop's wait for the
 // next frame (0x30ADD8..0x30ADF0), where the pnach's stick hook ran; the per-vblank writes run there too, once per
 // game frame.
+#include "kamite/guest_address.h"
+#include "kamite/game_disc.h"
 #include "kamite/frame_patches.h"
 
 #include <cmath>
@@ -70,8 +72,8 @@ namespace kamite
     namespace
     {
         constexpr uint32_t kFrameDivider = game::GameWork::address(game::GameWork::kVblankDivider); // GameWork.unk569: 1 = 60 frames/s
-        constexpr uint32_t kStickBytes[4] = {0x5E8146u, 0x5E8147u, 0x5E81C6u, 0x5E81C7u}; // left stick X/Y, two pads
-        constexpr uint32_t kPadButtons = 0x5E8242u;                                        // 16-bit; 2 = L3
+        constexpr uint32_t kStickBytes[4] = {guestAddress(0x5E8146u), guestAddress(0x5E8147u), guestAddress(0x5E81C6u), guestAddress(0x5E81C7u)}; // left stick X/Y, two pads
+        constexpr uint32_t kPadButtons = guestAddress(0x5E8242u);                                        // 16-bit; 2 = L3
         bool g_fps60 = false;     // the mode in effect this frame (the patch flag, the divider)
         bool g_fps60User = false; // the player's choice (Fps60, F2); off for the frames of a cutscene (frameStart)
         std::atomic<int> g_fps60Request{-1};   // F2 menu: 0 / 1, applied at the next frame start (game thread)
@@ -184,7 +186,7 @@ namespace kamite
             uint16_t buttons = 0;
             std::memcpy(&buttons, &ram8(rdram, kPadButtons), sizeof(buttons));
             uint64_t pressed = 0;
-            std::memcpy(&pressed, &ram8(rdram, 0x7474A0u + 0x1A0u), sizeof(pressed));
+            std::memcpy(&pressed, &ram8(rdram, guestAddress(0x7474A0u) + 0x1A0u), sizeof(pressed));
             const bool stickUp = (pressed & (1ull << 49)) != 0u, stickDown = (pressed & (1ull << 48)) != 0u;
             const bool up = g_rouletteInvert.load(std::memory_order_relaxed)
                                 ? stickDown || (!stickUp && (buttons & 0x40u) != 0u)
@@ -193,14 +195,14 @@ namespace kamite
             const int32_t next = up && count > 0 ? (cursor + count - 1) % count : cursor + 1;
             // Roulette Ratchet: the menus' tick on each step (the game's sound call, as the menus make it: (0x5FEE00,
             // 0, id, -1, -1, 0, 0) to 0x2CB8A0), the registers kept.
-            if (g_rouletteRatchet.load(std::memory_order_relaxed) && count > 1 && runtime && runtime->hasFunction(0x2CB8A0u))
-                if (PS2Runtime::RecompiledFunction fn = runtime->lookupFunction(0x2CB8A0u))
+            if (g_rouletteRatchet.load(std::memory_order_relaxed) && count > 1 && runtime && runtime->hasFunction(guestAddress(0x2CB8A0u)))
+                if (PS2Runtime::RecompiledFunction fn = runtime->lookupFunction(guestAddress(0x2CB8A0u)))
                 {
                     const R5900Context saved = *ctx;
-                    const uint32_t args[] = {0x5FEE00u, 0u, 0x164u, 0xFFFFFFFFu, 0xFFFFFFFFu, 0u, 0u};
+                    const uint32_t args[] = {guestAddress(0x5FEE00u), 0u, 0x164u, 0xFFFFFFFFu, 0xFFFFFFFFu, 0u, 0u};
                     for (int i = 0; i < 7; ++i)
                         SET_GPR_U32(ctx, 4 + i, args[i]);
-                    ctx->pc = 0x2CB8A0u;
+                    ctx->pc = guestAddress(0x2CB8A0u);
                     runtime->eeScheduler().beginHostCall();
                     fn(rdram, ctx, runtime);
                     runtime->eeScheduler().endHostCall();
@@ -347,7 +349,7 @@ namespace kamite
                 g_stickHeld[axis] = 0u;
                 g_stickLast[axis] = 0u;
             }
-            KM_INFO(Game, "frame rate switched: " << (on ? "60 FPS mode" : "30 FPS, as on the PS2") << (why ? why : ""));
+            KM_INFO(Game, "frame rate switched: " << (on ? "60 FPS mode" : "original frame rate") << (why ? why : ""));
         }
 
         // Random rolls made every frame (claude/fps60-notes.md family 8). The game draws from one Mersenne twister
@@ -372,7 +374,7 @@ namespace kamite
 
         bool randSite(uint32_t ra)
         {
-            return (ra >= 0x108000u && ra < 0x128000u) || (ra >= 0x160000u && ra < 0x1D0000u) || (ra >= 0x208000u && ra < 0x290000u);
+            return (ra >= guestAddress(0x108000u) && ra < guestAddress(0x128000u)) || (ra >= guestAddress(0x160000u) && ra < guestAddress(0x1D0000u)) || (ra >= guestAddress(0x208000u) && ra < guestAddress(0x290000u));
         }
 
         uint32_t randPaired(uint8_t *rdram, uint32_t site, uint32_t drawn)
@@ -815,19 +817,19 @@ namespace kamite
                         setRamF32(rdram, obj + 0x5A8u, m.rate);
                     }
                     for (int i = 0; i < m.move; ++i)
-                        callGuest(rdram, ctx, runtime, 0x157C18u, obj, 0.0f);
+                        callGuest(rdram, ctx, runtime, guestAddress(0x157C18u), obj, 0.0f);
                     for (int i = 0; i < m.rot; ++i)
-                        callGuest(rdram, ctx, runtime, 0x14F9F0u, obj, m.rotF12);
+                        callGuest(rdram, ctx, runtime, guestAddress(0x14F9F0u), obj, m.rotF12);
                     for (int i = 0; i < m.null; ++i)
-                        callGuest(rdram, ctx, runtime, 0x14F928u, obj, m.nullF12);
+                        callGuest(rdram, ctx, runtime, guestAddress(0x14F928u), obj, m.nullF12);
                     for (int i = 0; i < m.requests; ++i)
                         callRequest(rdram, ctx, runtime, m.request[i]);
                 }
                 else
                 {
-                    callGuest(rdram, ctx, runtime, 0x157C18u, obj, 0.0f);
-                    callGuest(rdram, ctx, runtime, 0x14F9F0u, obj, 1.0f);
-                    callGuest(rdram, ctx, runtime, 0x14F928u, obj, 1.0f);
+                    callGuest(rdram, ctx, runtime, guestAddress(0x157C18u), obj, 0.0f);
+                    callGuest(rdram, ctx, runtime, guestAddress(0x14F9F0u), obj, 1.0f);
+                    callGuest(rdram, ctx, runtime, guestAddress(0x14F928u), obj, 1.0f);
                 }
                 g_holdCalling = false;
                 if (!CarryPress)
@@ -849,9 +851,9 @@ namespace kamite
                     flags |= g_geneFlagsAdded;
                     std::memcpy(&ram8(rdram, obj + kGeneFrameFlags), &flags, sizeof(flags));
                 }
-                SET_GPR_U32(ctx, FnReg, 0x100318u);
+                SET_GPR_U32(ctx, FnReg, guestAddress(0x100318u));
                 if (CarryPress && g_slowRateAt + 1u == counter && g_slowRateManager != 0u)
-                    callGuest(rdram, ctx, runtime, 0x292F38u, g_slowRateManager, g_slowRateValue);
+                    callGuest(rdram, ctx, runtime, guestAddress(0x292F38u), g_slowRateManager, g_slowRateValue);
                 if (CarryPress)
                 {
                     std::memcpy(&g_genePressCarry, &ram8(rdram, pressedAt), sizeof(g_genePressCarry));
@@ -890,7 +892,7 @@ namespace kamite
         };
         std::unordered_map<uint32_t, MotionSpeed> g_motionSpeed;
         // moveMotion's own test for its 60 Hz mode (GameWork +0x569 == 1: the advance is halved); cutscenes run at 30.
-        bool motion60(uint8_t *rdram) { return ram8(rdram, 0x7474A0u + 0x569u) == 1u; }
+        bool motion60(uint8_t *rdram) { return ram8(rdram, guestAddress(0x7474A0u) + 0x569u) == 1u; }
 
         // The motion's seq words seen a frame later (family 15, Nov 1; case shockwave30: Gene's Shockwave slowed the
         // world 1-2 vblanks early, so the whole slow window and every enemy motion in it ran early). Motion_seq_ctr
@@ -1013,7 +1015,7 @@ namespace kamite
 
         void motionSpeedHold(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
-            SET_GPR_U32(ctx, 2, 0x740000u);
+            SET_GPR_U32(ctx, 2, guestAddress(0x740000u));
             const uint32_t obj = GPR_U32(ctx, 17);
             if (obj < 0x100000u || obj >= PS2_RDRAM_SIZE - 0x500u || !motion60(rdram))
                 return;
@@ -1271,7 +1273,7 @@ namespace kamite
         // doubled at 0x290584; these are the handlers' own calls (census of the 57 callers: Gene's pass his rate,
         // which stays the 30 FPS value; the mode 1 grab reactions 0x25C1FC.. copy Gene's; objects not checked).
         constexpr uint32_t kMotionStepRateSites[] = {
-            0x22C984u, 0x22D3E0u, 0x2385A4u, 0x2385BCu, 0x2452A4u, 0x278B48u, // the enemy's +0x5A8 x a factor
+            guestAddress(0x22C984u), guestAddress(0x22D3E0u), guestAddress(0x2385A4u), guestAddress(0x2385BCu), guestAddress(0x2452A4u), guestAddress(0x278B48u), // the enemy's +0x5A8 x a factor
         };
         // Nov 8 (T1's Demon Shannon case, room 0x602): cEmManage_GetSpeedRate is the halved rate for every caller, so
         // these are doubled whether or not the object is in cEmManage's list. Shannon's familiar (kind 0x263, update
@@ -1279,8 +1281,8 @@ namespace kamite
         // ran at a quarter of the PS2's speed (motion frames 15 a second at 60), so its volley's fire window (seq bit 0,
         // a shot every 6 / rate frames) lasted twice as long: twice the projectiles. 0x280900 / 0x282BD8 (the sync states
         // func_002808D8 / 00282BB0) are gone from the list: they copy Gene's +0x5A8, which is the 30 FPS value.
-        constexpr uint32_t kMotionStepGetSpeedRateSites[] = {0x27E0ECu, 0x27F1F0u, 0x2819A8u};
-        constexpr uint32_t kMotionStepOwnerRateSite = 0x27BBCCu, kMotionStepOwnerOffset = 0x1580u;
+        constexpr uint32_t kMotionStepGetSpeedRateSites[] = {guestAddress(0x27E0ECu), guestAddress(0x27F1F0u), guestAddress(0x2819A8u)};
+        constexpr uint32_t kMotionStepOwnerRateSite = guestAddress(0x27BBCCu), kMotionStepOwnerOffset = 0x1580u;
         // Objects (Nov 6, T1's "Conchita and possibly whip ladies broken whip physics"): the weapons cOmWeapon (the whip
         // ladies' whips: object em +0x6F0, state 6) set their motion step from cEmManage_GetSpeedRate (0.5 at 60) or
         // copy their holder's +0x5A8: the whip's motion ran at +0x444 0.5 at 60 (1.0 at 30), so it unfolded and folded
@@ -1291,19 +1293,19 @@ namespace kamite
             uint32_t site, holder;
         };
         constexpr MotionStepObjectSite kMotionStepObjectSites[] = {
-            {0x1C80C0u, 0x644u}, // func_001C8020: the holder's +0x5A8 (always a holder)
-            {0x1CB060u, 0x600u}, // func_001CB030: the holder's (+0x600) +0x5A8, else GetSpeedRate
-            {0x1CB430u, 0x600u}, // func_001CB400: same
-            {0x1CB84Cu, 0u},     // func_001CB828 / 001CB8C0 / 001CB990 / 001CEF28: GetSpeedRate
-            {0x1CB8E4u, 0u},
-            {0x1CB9B4u, 0u},
-            {0x1CEF58u, 0u},
+            {guestAddress(0x1C80C0u), 0x644u}, // func_001C8020: the holder's +0x5A8 (always a holder)
+            {guestAddress(0x1CB060u), 0x600u}, // func_001CB030: the holder's (+0x600) +0x5A8, else GetSpeedRate
+            {guestAddress(0x1CB430u), 0x600u}, // func_001CB400: same
+            {guestAddress(0x1CB84Cu), 0u},     // func_001CB828 / 001CB8C0 / 001CB990 / 001CEF28: GetSpeedRate
+            {guestAddress(0x1CB8E4u), 0u},
+            {guestAddress(0x1CB9B4u), 0u},
+            {guestAddress(0x1CEF58u), 0u},
             // Nov 7 (K's case 2026-11-07_15-41-10, r601: the rolling boulders at half speed, motion frames 15 a second
             // at 60 against 30): the census of every other object caller of SetMotionStep, GetSpeedRate in f12.
-            {0x1A5570u, 0u}, // func_001A5540: cOm50 (the boulder) state 0
-            {0x1AA1F8u, 0u}, // func_001AA188: GetSpeedRate x GameWork +0x7A14
-            {0x1AF0C0u, 0u}, // func_001AF098
-            {0x1B8380u, 0u}, // func_001B8338
+            {guestAddress(0x1A5570u), 0u}, // func_001A5540: cOm50 (the boulder) state 0
+            {guestAddress(0x1AA1F8u), 0u}, // func_001AA188: GetSpeedRate x GameWork +0x7A14
+            {guestAddress(0x1AF0C0u), 0u}, // func_001AF098
+            {guestAddress(0x1B8380u), 0u}, // func_001B8338
         };
         void motionStepRate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *) // at SetMotionStep's entry
         {
@@ -1335,7 +1337,7 @@ namespace kamite
                 uint32_t holder = 0;
                 if (s.holder != 0u)
                     std::memcpy(&holder, &ram8(rdram, GPR_U32(ctx, 4) + s.holder), sizeof(holder));
-                if (holder == 0u ? s.site != 0x1C80C0u : inEnemyList(rdram, holder))
+                if (holder == 0u ? s.site != guestAddress(0x1C80C0u) : inEnemyList(rdram, holder))
                     ctx->f[12] *= 2.0f;
                 return;
             }
@@ -1366,14 +1368,14 @@ namespace kamite
         {
             switch (ra)
             {
-            case 0x10946Cu: // Gene, func_00108AB0
-            case 0x102260u: // func_00102150 (calcParts 0x102350)
+            case guestAddress(0x10946Cu): // Gene, func_00108AB0
+            case guestAddress(0x102260u): // func_00102150 (calcParts 0x102350)
                 stale = true;
                 return true;
-            case 0x209C34u: // enemies, func_00208BE0
-            case 0x277690u: // func_00277568
-            case 0x285AF0u: // func_002856C0
-            case 0x28A17Cu: // func_00289E38
+            case guestAddress(0x209C34u): // enemies, func_00208BE0
+            case guestAddress(0x277690u): // func_00277568
+            case guestAddress(0x285AF0u): // func_002856C0
+            case guestAddress(0x28A17Cu): // func_00289E38
                 stale = false;
                 return true;
             default:
@@ -1384,7 +1386,7 @@ namespace kamite
         {
             const uint32_t owner = GPR_U32(ctx, 5), ra = GPR_U32(ctx, 31);
             bool stale = false;
-            if (!g_fps60 || ctx->pc != 0x1348E8u || owner < 0x100000u || owner >= PS2_RDRAM_SIZE - 0x100u || !bodyPushSite(ra, stale))
+            if (!g_fps60 || ctx->pc != guestAddress(0x1348E8u) || owner < 0x100000u || owner >= PS2_RDRAM_SIZE - 0x100u || !bodyPushSite(ra, stale))
                 return g_origChkHit(rdram, ctx, runtime);
             const uint32_t counter = gameFrames(rdram);
             if (!thinkSkipped(rdram))
@@ -1441,7 +1443,7 @@ namespace kamite
         GuestFunction g_origCustomIdMain = nullptr;
         void customIdMain(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            if (g_fps60 && ctx->pc == 0x2D5DE0u && thinkSkipped(rdram))
+            if (g_fps60 && ctx->pc == guestAddress(0x2D5DE0u) && thinkSkipped(rdram))
             {
                 ctx->pc = GPR_U32(ctx, 31);
                 return;
@@ -1476,7 +1478,7 @@ namespace kamite
         void moveBust(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t obj = GPR_U32(ctx, 4);
-            const bool live = g_fps60 && ctx->pc == 0x2B6A40u && obj >= 0x100000u && obj < PS2_RDRAM_SIZE - 0x3000u;
+            const bool live = g_fps60 && ctx->pc == guestAddress(0x2B6A40u) && obj >= 0x100000u && obj < PS2_RDRAM_SIZE - 0x3000u;
             if (live && thinkSkipped(rdram))
             {
                 const auto it = g_bustHold.find(obj);
@@ -1505,18 +1507,18 @@ namespace kamite
         void ringResult(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t self = GPR_U32(ctx, 4);
-            if (g_fps60 && ctx->pc == 0x1EF180u && self >= 0x100000u && self < PS2_RDRAM_SIZE - 0x100u && thinkSkipped(rdram))
+            if (g_fps60 && ctx->pc == guestAddress(0x1EF180u) && self >= 0x100000u && self < PS2_RDRAM_SIZE - 0x100u && thinkSkipped(rdram))
             {
                 uint32_t step = 0;
                 std::memcpy(&step, &ram8(rdram, self + 0x8u), sizeof(step));
                 uint64_t trg = 0;
-                std::memcpy(&trg, &ram8(rdram, 0x747640u), sizeof(trg));
+                std::memcpy(&trg, &ram8(rdram, guestAddress(0x747640u)), sizeof(trg));
                 const bool skipPressed = step == 5u && (trg & (0xF000ull << 20)) != 0u;
                 if (step < 10u && !skipPressed)
                 {
-                    callGuest(rdram, ctx, runtime, 0x1F0490u, self, 0.0f);
-                    callGuest(rdram, ctx, runtime, 0x1F28F0u, self + 0x60u, 0.0f);
-                    callGuest(rdram, ctx, runtime, 0x1F2990u, self + 0x60u, 0.0f);
+                    callGuest(rdram, ctx, runtime, guestAddress(0x1F0490u), self, 0.0f);
+                    callGuest(rdram, ctx, runtime, guestAddress(0x1F28F0u), self + 0x60u, 0.0f);
+                    callGuest(rdram, ctx, runtime, guestAddress(0x1F2990u), self + 0x60u, 0.0f);
                     ctx->pc = GPR_U32(ctx, 31);
                     return;
                 }
@@ -1537,7 +1539,7 @@ namespace kamite
         // whole frames, frame steps over 120 deg (spins: the arc could take the other way round), a motion's last
         // frame, the root's rotation. KAMITE_MOTION_SMOOTH=0 turns it off (to compare).
         GuestFunction g_origMotionPose = nullptr;
-        constexpr uint32_t kMotionPose = 0x158328u;
+        constexpr uint32_t kMotionPose = guestAddress(0x158328u);
         const bool g_motionSmooth = [] {
             const char *setting = std::getenv("KAMITE_MOTION_SMOOTH");
             return !setting || std::string_view(setting) != "0";
@@ -1742,7 +1744,7 @@ namespace kamite
             ram8(rdram, kFrameDivider) = static_cast<uint8_t>(now);
             if (now == 1u)
                 g_frame30Base = gameFrames(rdram) + 1u, g_counterBase = gameFrames(rdram) + 1u;
-            const uint32_t at = 0x5864F0u + 0x548u; // cEmManage D_005864F0
+            const uint32_t at = guestAddress(0x5864F0u) + 0x548u; // cEmManage D_005864F0
             float rate = 0.0f;
             std::memcpy(&rate, &ram8(rdram, at), sizeof(rate));
             if (!(rate > 0.0f && rate <= 2.0f))
@@ -1779,7 +1781,7 @@ namespace kamite
                 const bool cutscene = (sta & game::Sta::kEvent) != 0u;
                 const bool want = g_fps60User && !cutscene;
                 if (want != g_fps60)
-                    setFps60(want, cutscene ? " (cutscene: the game's own 30 FPS wait)" : (g_fps60User ? " (cutscene over)" : ""));
+                    setFps60(want, cutscene ? " (cutscene: the game's original wait)" : (g_fps60User ? " (cutscene over)" : ""));
             }
             if (g_rouletteRequest.exchange(0) != 0)
                 applyRoulettePeriod();
@@ -1935,20 +1937,20 @@ namespace kamite
             ctx->vu0_vf[4] = _mm_load_ps(a);
         }
 
-        void effectRateForFlag(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        void effectRateForFlag(uint8_t *rdram, R5900Context *, PS2Runtime *)
         {
             const uint32_t zero = 0;
-            std::memcpy(&ram8(rdram, GPR_U32(ctx, 3) + 0x3BB8u), &zero, sizeof(zero));
+            std::memcpy(&ram8(rdram, guestAddress(0x743BB8u)), &zero, sizeof(zero));
             uint32_t flags = 0;
-            std::memcpy(&flags, &ram8(rdram, 0x747A84u), sizeof(flags));
+            std::memcpy(&flags, &ram8(rdram, guestAddress(0x747A84u)), sizeof(flags));
             if ((flags & 0x20000u) == 0u)
-                setRamF32(rdram, 0x741DC0u, 0.5f);
+                setRamF32(rdram, guestAddress(0x741DC0u), 0.5f);
         }
         // Replaces swc1 f12,0x1DC0(v1) in cEmManage_SetSpeedRate: the effects' slow-motion rate, half at 60.
         void effectSlowRate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
             const float value = ctx->f[12] * 0.5f;
-            std::memcpy(&ram8(rdram, GPR_U32(ctx, 3) + 0x1DC0u), &value, sizeof(value));
+            std::memcpy(&ram8(rdram, guestAddress(0x741DC0u)), &value, sizeof(value));
         }
 
         // Replaces addiu v0,v1,-1 at 0x1F6F8C in TimedButton_tick (an action button prompt's time, +0x32): counts
@@ -2246,7 +2248,7 @@ namespace kamite
         bool inEnemyList(uint8_t *rdram, uint32_t obj)
         {
             uint32_t slot = 0;
-            std::memcpy(&slot, &ram8(rdram, 0x5864F0u + 0x500u), sizeof(slot));
+            std::memcpy(&slot, &ram8(rdram, guestAddress(0x5864F0u) + 0x500u), sizeof(slot));
             for (int guard = 0; guard < 128 && slot >= 0x100000u && slot < PS2_RDRAM_SIZE - 16u; ++guard)
             {
                 uint32_t object = 0, next = 0;
@@ -2266,7 +2268,7 @@ namespace kamite
         void enemySlowRate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
             const uint32_t caller = GPR_U32(ctx, 31);
-            if (caller >= 0x108000u && caller < 0x128000u) // Gene's states (pl00)
+            if (caller >= guestAddress(0x108000u) && caller < guestAddress(0x128000u)) // Gene's states (pl00)
             {
                 g_slowRateAt = gameFrames(rdram);
                 g_slowRateManager = GPR_U32(ctx, 4);
@@ -2631,12 +2633,12 @@ namespace kamite
         // shape (r104 / r403: jal 0x295CA8 after the sleep).
         bool fadeLoopSleep(uint8_t *rdram, uint32_t ra)
         {
-            if (ra < 0x100018u || ra >= 0x2000000u)
+            if (ra < guestAddress(0x100018u) || ra >= 0x2000000u)
                 return false;
             uint32_t before = 0, after = 0;
             std::memcpy(&before, rdram + ra - 0x18u, 4);
             std::memcpy(&after, rdram + ra, 4);
-            return before == (0x0C000000u | (0x2DB318u >> 2)) && (after >> 21) == 0x230u && (after & 0x30u) == 0x30u;
+            return before == (0x0C000000u | (guestAddress(0x2DB318u) >> 2)) && (after >> 21) == 0x230u && (after & 0x30u) == 0x30u;
         }
         void taskSleep(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
@@ -2708,7 +2710,7 @@ namespace kamite
         // The stick-wiggle button prompt (cCockActButton move, type 4, 0x13BF08..0x13C020) swings its stick icon a
         // fixed 30 degrees and 5 units per frame (a 4-frame cycle). At 60 frames/s the swing of every other frame is
         // undone: the icon's angle (+0x48) and x (+0x38) of the entry at +0xD8 and the swing direction (0x3BD6E0).
-        constexpr uint32_t kWiggleDirection = 0x3BD6E0u;
+        constexpr uint32_t kWiggleDirection = guestAddress(0x3BD6E0u);
         uint32_t g_wiggleEntry = 0, g_wiggleAngle = 0, g_wiggleX = 0;
         uint8_t g_wiggleDirection = 0;
 
@@ -2789,7 +2791,7 @@ namespace kamite
         ps2xRegisterHostHook("km_fps60_sleep_fp_up", &regStepFirstHalf<30, 1>);
         ps2xRegisterHostHook("km_fps60_sleep_s7_up", &regStepFirstHalf<23, 1>);
         ps2xRegisterHostHook("km_fps60_sleep_s0_up", &regStepFirstHalf<16, 1>);
-        ps2xRegisterHostHook("km_fps60_sleep_s0_down", &regStepFirstHalf<16, -1>);
+        ps2xRegisterHostHook("km_fps60_sleep_s0_down", &regStepFirstHalf<kPalBuild ? 17 : 16, -1>);
         ps2xRegisterHostHook("km_fps60_r601_se_timer", &floatSubFirstHalf<22, 22, 0>);
         // The other room DLLs' countdowns (recomp/modules/r*.toml, census Nov 2).
         ps2xRegisterHostHook("km_fps60_countdown_a0v0", &countdownPair<4, 2>); // addiu a0,v0,-1
@@ -2806,7 +2808,7 @@ namespace kamite
         ps2xRegisterHostHook("km_fps60_r501_store_s1_14", &countdownStore<17, 0x14u, 2>);
         // The menus in the room DLLs and McPort.rel (Nov 19): the title (r020.toml), the memory-card screens
         // (mcport.toml), the results screens (r021.toml / r022.toml).
-        ps2xRegisterHostHook("km_fps60_r020_logo_hold", &countupLoadBy<17, 0x8u, 4, 2>);
+        ps2xRegisterHostHook("km_fps60_r020_logo_hold", &countupLoadBy<kPalBuild ? 16 : 17, 0x8u, 4, 2>);
         ps2xRegisterHostHook("km_fps60_countup_a0v0", &countupTo<4, 2>); // addiu a0,v0,1
         ps2xRegisterHostHook("km_fps60_mc_wait_s1_e8_a1", &countdownLoadExact<17, 0xE8u, 5, 4>);
         ps2xRegisterHostHook("km_fps60_mc_wait_s1_e8_v0", &countdownLoadExact<17, 0xE8u, 2, 4>);
@@ -2951,7 +2953,8 @@ namespace kamite
         ps2xRegisterHostHook("km_fps60_shop_fade_out", &immSplit<2, -16>);
         ps2xRegisterHostHook("km_fps60_money_roll", &moneyRoll);
         ps2xRegisterHostHook("km_fps60_point_frame", &pointFrame);
-        ps2xRegisterHostHook("km_fps60_level_flash_wait", &countupLoad<30, static_cast<uint32_t>(-0x2910), 2, 1>);
+        constexpr int16_t levelFlashOffset = static_cast<int16_t>(guestAddress(0x3BD6F0u));
+        ps2xRegisterHostHook("km_fps60_level_flash_wait", &countupLoad<30, static_cast<uint32_t>(levelFlashOffset), 2, 1>);
         ps2xRegisterHostHook("km_fps60_cd_guard_s1_23be", &countdownGuard<17, 0x23BEu, 2, 2, 1>);
         ps2xRegisterHostHook("km_fps60_countup_self", &countupSelf);
         // The 1 -> 0 step's guards (countdownGuard): the signed test loads in front of hooked decrements.
@@ -2993,9 +2996,9 @@ namespace kamite
         ps2xRegisterHostHook("km_fps60_hold_null_rotation", &nullRotationCalled);
         ps2xRegisterHostHook("km_fps60_hold_null_speed", &nullSpeedCalled);
         ps2xRegisterHostHook("km_fps60_hold_handler_end", &handlerEnd);
-        ps2xRegisterHostHook("km_fps60_hold_action_request", &actionRequested<0x1F7858u>);
-        ps2xRegisterHostHook("km_fps60_hold_action_request2", &actionRequested<0x1F7900u>);
-        ps2xRegisterHostHook("km_fps60_hold_body_switch", &actionRequested<0x1351D8u>);
+        ps2xRegisterHostHook("km_fps60_hold_action_request", &actionRequested<guestAddress(0x1F7858u)>);
+        ps2xRegisterHostHook("km_fps60_hold_action_request2", &actionRequested<guestAddress(0x1F7900u)>);
+        ps2xRegisterHostHook("km_fps60_hold_body_switch", &actionRequested<guestAddress(0x1351D8u)>);
         ps2xRegisterHostHook("km_fps60_motion_step_rate", &motionStepRate);
         ps2xRegisterHostHook("km_fps60_seq_before", &seqBefore);
         ps2xRegisterHostHook("km_fps60_map_scroll_step", &mapScrollStep);
@@ -3033,30 +3036,30 @@ namespace kamite
         installRandState();
         installClothState();
         // The body push on the 30 FPS grid (bodyPush): a replacement, so it follows the F2 60 FPS switch.
-        if (!runtime.hasFunction(0x1348E8u) || !(g_origChkHit = runtime.lookupFunction(0x1348E8u)) ||
-            !FunctionHooks::instance().replace(0x1348E8u, "cCollisionSolidManage_ChkHit (60 FPS body push)", &bodyPush,
+        if (!runtime.hasFunction(guestAddress(0x1348E8u)) || !(g_origChkHit = runtime.lookupFunction(guestAddress(0x1348E8u))) ||
+            !FunctionHooks::instance().replace(guestAddress(0x1348E8u), "cCollisionSolidManage_ChkHit (60 FPS body push)", &bodyPush,
                                                ReplacementStatus::Native, "60 FPS: one body push per 30 FPS frame"))
         {
             g_origChkHit = nullptr;
             KM_WARN(Game, "fps60: cCollisionSolidManage_ChkHit is not hookable");
         }
         // The custom ID UI animator and the ring's round end on the 30 FPS grid (customIdMain, ringResult).
-        if (!runtime.hasFunction(0x2D5DE0u) || !(g_origCustomIdMain = runtime.lookupFunction(0x2D5DE0u)) ||
-            !FunctionHooks::instance().replace(0x2D5DE0u, "CustomIDWork_Main (60 FPS UI animations)", &customIdMain,
+        if (!runtime.hasFunction(guestAddress(0x2D5DE0u)) || !(g_origCustomIdMain = runtime.lookupFunction(guestAddress(0x2D5DE0u))) ||
+            !FunctionHooks::instance().replace(guestAddress(0x2D5DE0u), "CustomIDWork_Main (60 FPS UI animations)", &customIdMain,
                                                ReplacementStatus::Native, "60 FPS: one animation step per 30 FPS frame"))
         {
             g_origCustomIdMain = nullptr;
             KM_WARN(Game, "fps60: CustomIDWork_Main is not hookable");
         }
-        if (!runtime.hasFunction(0x2B6A40u) || !(g_origMoveBust = runtime.lookupFunction(0x2B6A40u)) ||
-            !FunctionHooks::instance().replace(0x2B6A40u, "cObjSimple_MoveBust (60 FPS bust jiggle)", &moveBust,
+        if (!runtime.hasFunction(guestAddress(0x2B6A40u)) || !(g_origMoveBust = runtime.lookupFunction(guestAddress(0x2B6A40u))) ||
+            !FunctionHooks::instance().replace(guestAddress(0x2B6A40u), "cObjSimple_MoveBust (60 FPS bust jiggle)", &moveBust,
                                                ReplacementStatus::Native, "60 FPS: one jiggle step per 30 FPS frame"))
         {
             g_origMoveBust = nullptr;
             KM_WARN(Game, "fps60: cObjSimple_MoveBust is not hookable");
         }
-        if (!runtime.hasFunction(0x1EF180u) || !(g_origRingResult = runtime.lookupFunction(0x1EF180u)) ||
-            !FunctionHooks::instance().replace(0x1EF180u, "ColiseumBattle_StepResult (60 FPS round end)", &ringResult,
+        if (!runtime.hasFunction(guestAddress(0x1EF180u)) || !(g_origRingResult = runtime.lookupFunction(guestAddress(0x1EF180u))) ||
+            !FunctionHooks::instance().replace(guestAddress(0x1EF180u), "ColiseumBattle_StepResult (60 FPS round end)", &ringResult,
                                                ReplacementStatus::Native, "60 FPS: the round end's steps per 30 FPS frame"))
         {
             g_origRingResult = nullptr;
@@ -3087,7 +3090,7 @@ namespace kamite
             applyRoulettePeriod();
             KM_INFO(Game, "roulette timer: " << (slow ? "double" : "normal") << " (one count every " << g_roulettePeriod.load() << " frames)");
         }
-        KM_INFO(Game, "frame rate: " << (g_fps60 ? "60 FPS mode (Fps60=1)" : "30 FPS, as on the PS2") << "; L3 dash: "
+        KM_INFO(Game, "frame rate: " << (g_fps60 ? "60 FPS mode (Fps60=1)" : "original frame rate") << "; L3 dash: "
                                      << (g_l3Dash.load() ? "on" : "off"));
     }
 

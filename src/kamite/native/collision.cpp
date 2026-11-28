@@ -11,6 +11,7 @@
 // either way a decline changes nothing. A function with a frame declines any pointer into its frames' window (the
 // original's saves would be read or overwritten).
 
+#include "kamite/guest_address.h"
 #include "kamite/native/native.h"
 #include "kamite/native/collision_core.h"
 #include "kamite/native/ee_ctx.h"
@@ -58,7 +59,7 @@ namespace kamite::native::collision
         // scratch register after the call, no j, no code pointer. sceVu0InnerProduct is libvu0.cpp's (whole context).
 
         // ---- func_00133948 (a0 unused, a1, a2; src/cod/00133948.c; a leaf, jr ra + nop): a1 = vmini, a2 = vmax (xyzw) ----
-        constexpr uint32_t kBoxSort = 0x133948u;
+        constexpr uint32_t kBoxSort = guestAddress(0x133948u);
         template <class Env>
         bool boxSortNative(Env &env, R5900Context *ctx)
         {
@@ -74,7 +75,7 @@ namespace kamite::native::collision
 
         // ---- func_00133408 (a0 unused, a1 = amin, a2 = amax, a3 = bmin, t0 = bmax; src/cod/00133408.c): v0 = overlap -----
         // lwc1 throughout (word-aligned, 12 bytes each). Every exit passes a real delay slot.
-        constexpr uint32_t kOverlap = 0x133408u;
+        constexpr uint32_t kOverlap = guestAddress(0x133408u);
         template <class Env>
         bool overlapNative(Env &env, R5900Context *ctx)
         {
@@ -102,7 +103,7 @@ namespace kamite::native::collision
         // ---- func_00135EC8 (a0 = start, a1 = end, a2 = normal, a3 = a point of the plane, t0 = out; src/cod/00135ec8.c) ----
         // A 0xB0 frame (s0-s3, ra, f20 saved first); start / end / normal / point by lqc2 (& ~0xF), out by swc1 x, z, y.
         // Calls: Normalize, InnerProduct x3 (leaves: no frames of their own).
-        constexpr uint32_t kPlaneHit = 0x135EC8u, kPlaneHitFrame = 0xB0u;
+        constexpr uint32_t kPlaneHit = guestAddress(0x135EC8u), kPlaneHitFrame = 0xB0u;
         template <class Env>
         bool planeHitNative(Env &env, R5900Context *ctx)
         {
@@ -130,7 +131,7 @@ namespace kamite::native::collision
         // ---- func_001361A0 (a0 = the quad: four quadwords, a1 = the point; asm): v0 = inside ------------------------------
         // A 0x150 frame (s0-s7, fp, ra, f20 saved first; the vf0 clear loop: one backward branch). The quad's rows and the
         // point by lqc2. Calls: Normalize x6, OuterProduct, then OuterProduct + InnerProduct per edge tested.
-        constexpr uint32_t kQuadInside = 0x1361A0u, kQuadInsideFrame = 0x150u;
+        constexpr uint32_t kQuadInside = guestAddress(0x1361A0u), kQuadInsideFrame = 0x150u;
         template <class Env>
         bool quadInsideNative(Env &env, R5900Context *ctx)
         {
@@ -156,7 +157,7 @@ namespace kamite::native::collision
         // ---- HitProbe_probeHitPoint (a0 = start, a1 = end, a2 = the quad, a3 = its normal, t0 = out; src/cod/001365b8.c) --
         // A 0x40 frame: hit = vf0 at sp, func_00135EC8(start, end, normal, quad row 0, hit), then func_001361A0(quad, hit)
         // (the deeper frame: 0x150), out = hit (x, z, y) when both say so. v0 = 1 / 0.
-        constexpr uint32_t kHitProbe = 0x1365B8u, kHitProbeWindow = 0x40u + kQuadInsideFrame;
+        constexpr uint32_t kHitProbe = guestAddress(0x1365B8u), kHitProbeWindow = 0x40u + kQuadInsideFrame;
         template <class Env>
         bool hitProbeNative(Env &env, R5900Context *ctx)
         {
@@ -320,7 +321,7 @@ namespace kamite::native::collision
 
         // ---- func_0012F288 (scroll a0, boxMin a1, boxMax a2; src/cod/0012f288.c): v0 = the query box covers cells ------
         // A 0x40 frame (its callees are leaves).
-        constexpr uint32_t kGridRange = 0x12F288u, kGridRangeFrame = 0x40u;
+        constexpr uint32_t kGridRange = guestAddress(0x12F288u), kGridRangeFrame = 0x40u;
         template <class Env>
         bool gridRangeNative(Env &env, R5900Context *ctx)
         {
@@ -339,7 +340,7 @@ namespace kamite::native::collision
         // ---- func_0012F4C8 (scroll a0, x0 a1, x1 a2, y0 a3, y1 t0, z0 t1, z1 t2, mask t3; src/cod/0012f4c8.c) ------------
         // A 0xC0 frame (0x12F600 is a leaf). The loops compare the 64-bit registers: words sign-extended (as lw leaves
         // them) are u32 compares, anything else declines; a walk past kMaxGridCells declines.
-        constexpr uint32_t kGridClear = 0x12F4C8u, kGridClearFrame = 0xC0u;
+        constexpr uint32_t kGridClear = guestAddress(0x12F4C8u), kGridClearFrame = 0xC0u;
         template <class Env>
         bool gridClearNative(Env &env, R5900Context *ctx)
         {
@@ -365,7 +366,7 @@ namespace kamite::native::collision
         }
 
         // ---- func_0012F600 (scroll a0, cell a1, mask a2; src/cod/0012f600.c): a leaf, no stack access -------------------
-        constexpr uint32_t kGridSeen = 0x12F600u;
+        constexpr uint32_t kGridSeen = guestAddress(0x12F600u);
         template <class Env>
         bool gridSeenNative(Env &env, R5900Context *ctx)
         {
@@ -381,7 +382,7 @@ namespace kamite::native::collision
 
         // ---- func_0012F750 (scroll a0, polygon id a1; asm): one polygon of the query ----------------------------------
         // A 0x150 frame; the deepest callee HitProbe 0x40 + 0x150 (0x136458's 0xC0 + 0xC0 less).
-        constexpr uint32_t kPolygon = 0x12F750u, kPolygonWindow = 0x150u + kHitProbeWindow;
+        constexpr uint32_t kPolygon = guestAddress(0x12F750u), kPolygonWindow = 0x150u + kHitProbeWindow;
         template <class Env>
         bool polygonNative(Env &env, R5900Context *ctx)
         {
@@ -398,7 +399,7 @@ namespace kamite::native::collision
 
         // ---- func_00136458 (start a0, end a1, tri a2: three quadwords, out a3; asm): v0 = the segment hits the triangle -
         // A 0xC0 frame, its deepest callee 0x136030's 0xC0. Inputs by lqc2 (& ~0xF), out by swc1 x, z, y.
-        constexpr uint32_t kTriProbe = 0x136458u, kTriProbeWindow = 0xC0u + 0xC0u;
+        constexpr uint32_t kTriProbe = guestAddress(0x136458u), kTriProbeWindow = 0xC0u + 0xC0u;
         template <class Env>
         bool triProbeNative(Env &env, R5900Context *ctx)
         {
@@ -428,7 +429,7 @@ namespace kamite::native::collision
 
         // ---- func_00136030 (tri a0: three quadwords, p a1; asm): v0 = p inside the triangle ---------------------------
         // A 0xC0 frame (f20 saved); its callees are leaves.
-        constexpr uint32_t kTriInside = 0x136030u, kTriInsideFrame = 0xC0u;
+        constexpr uint32_t kTriInside = guestAddress(0x136030u), kTriInsideFrame = 0xC0u;
         template <class Env>
         bool triInsideNative(Env &env, R5900Context *ctx)
         {
@@ -457,7 +458,7 @@ namespace kamite::native::collision
 
         // ---- func_00130700 (scroll a0, the solids' outputs: list a1, capacity a2, count a3; asm): nothing returned -----
         // A 0x160 frame; its deepest callee HitProbe 0x40 + 0x150.
-        constexpr uint32_t kSolids = 0x130700u, kSolidsWindow = 0x160u + kHitProbeWindow;
+        constexpr uint32_t kSolids = guestAddress(0x130700u), kSolidsWindow = 0x160u + kHitProbeWindow;
         template <class Env>
         bool solidsNative(Env &env, R5900Context *ctx)
         {
@@ -477,7 +478,7 @@ namespace kamite::native::collision
         // stack: capacity, outCount, the solids' outputs, byte stepped; asm): v0 = the hit byte ------------------------------
         // A 0xE0 frame; its deepest callee func_00130700 (0x160 + HitProbe's 0x190; 0x12F750's 0x150 + 0x190, the thunk's 0x10
         // less).
-        constexpr uint32_t kQuery = 0x12ED60u, kQueryWindow = 0xE0u + kSolidsWindow;
+        constexpr uint32_t kQuery = guestAddress(0x12ED60u), kQueryWindow = 0xE0u + kSolidsWindow;
         template <class Env>
         bool queryNative(Env &env, R5900Context *ctx)
         {
@@ -502,7 +503,7 @@ namespace kamite::native::collision
         // stack: outCount, the solids' outputs, byte stepped; asm): v0 -----------------------------------------------------
         // A 0x180 frame, then func_0012ED60 (its 0xE0 and its callees' 0x2F0); the thunk and capVu0Length less. Not stepped
         // one query; stepped capVu0Length, the thunk and a query per segment (chkLineTest), all on one GridMem.
-        constexpr uint32_t kChkLine = 0x131E10u, kChkLineWindow = 0x180u + kQueryWindow;
+        constexpr uint32_t kChkLine = guestAddress(0x131E10u), kChkLineWindow = 0x180u + kQueryWindow;
         template <class Env>
         bool chkLineNative(Env &env, R5900Context *ctx)
         {
