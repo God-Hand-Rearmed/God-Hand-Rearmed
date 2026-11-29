@@ -16,7 +16,11 @@
 #include "kamite/native/collision_core.h"
 #include "kamite/native/ee_ctx.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
+#include <type_traits>
 #include <vector>
 
 namespace kamite::native::collision
@@ -504,6 +508,32 @@ namespace kamite::native::collision
         // A 0x180 frame, then func_0012ED60 (its 0xE0 and its callees' 0x2F0); the thunk and capVu0Length less. Not stepped
         // one query; stepped capVu0Length, the thunk and a query per segment (chkLineTest), all on one GridMem.
         constexpr uint32_t kChkLine = guestAddress(0x131E10u), kChkLineWindow = 0x180u + kQueryWindow;
+        // C4 diagnostic (Nov 28): live ChkLine calls and the ones declined for an EE event, written beside the replay
+        // (on each event decline and every 16,384th call). Dev builds during a replay only.
+        void chkLineCount(bool event)
+        {
+#if !defined(KAMITE_RELEASE)
+            static uint64_t calls = 0, events = 0;
+            ++calls;
+            events += event ? 1u : 0u;
+            if (!event && (calls & 16383u) != 0u)
+                return;
+            const char *replay = std::getenv("KAMITE_REPLAY_CASE");
+            if (!replay || !*replay)
+                return;
+            const char *fps = std::getenv("KAMITE_REPLAY_FPS60");
+            const std::string path = std::string(replay) + (fps && *fps == '1' ? ".60" : ".30") + ".chkline.txt";
+            if (std::FILE *f = std::fopen(path.c_str(), "wb"))
+            {
+                std::fprintf(f, "ChkLine live calls %llu, declined for an EE event %llu\n",
+                             static_cast<unsigned long long>(calls), static_cast<unsigned long long>(events));
+                std::fclose(f);
+            }
+#else
+            (void)event;
+#endif
+        }
+
         template <class Env>
         bool chkLineNative(Env &env, R5900Context *ctx)
         {
@@ -516,6 +546,18 @@ namespace kamite::native::collision
                                            e::u32(ctx, e::t2), e::u32(ctx, e::t3), e::u32(ctx, e::sp));
             if (!m.ok)
                 return false;
+            if constexpr (std::is_same_v<Env, RealEnv>)
+            {
+                // C4 diagnostic (Nov 28): an EE event the original would take part-way through: decline (m.ok false
+                // puts the writes back), the original runs. Counted beside the replay: <case>.<rate>.chkline.txt.
+                const bool event = !env.commitOk();
+                chkLineCount(event);
+                if (event)
+                {
+                    m.ok = false;
+                    return false;
+                }
+            }
             e::setS32(ctx, e::v0, r);
             returnFrom(ctx);
             return true;
@@ -567,8 +609,9 @@ namespace kamite::native::collision
         add("func_00130700", kSolids, &solidsNative<RealEnv>, &solidsNative<ShadowEnv>, true, 0u, 1024u);
         add("func_0012ED60", kQuery, &queryNative<RealEnv>, &queryNative<ShadowEnv>, true, NativeFunction::kReturnsV0,
             65536u, 1024u * 1024u);
-        // C4 (Nov 28): ChkLine fused, stepped and not; shadowed (unchecked). Its footprint: 0x12ED60's per segment.
-        add("ChkLine", kChkLine, &chkLineNative<RealEnv>, &chkLineNative<ShadowEnv>, false, NativeFunction::kReturnsV0,
+        // C4 (Nov 28): ChkLine fused, stepped and not; checked (K's plain Build and Replay of 66f0a7a shadowed it: 1.81M
+        // calls compared, 0 mismatches, 0 declines; every .ram.bin the reference's). Its footprint: 0x12ED60's per segment.
+        add("ChkLine", kChkLine, &chkLineNative<RealEnv>, &chkLineNative<ShadowEnv>, true, NativeFunction::kReturnsV0,
             65536u, 1024u * 1024u);
     }
 }

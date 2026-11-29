@@ -231,6 +231,25 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
     g_charged += cycles == 32u ? 32u : cycles;
     return ++g_checkpointCalls == g_dueAt;
 }
+// RealEnv::commitOk (the C4 diagnostic, ChkLine): the harness sees no EE events, except KM_EVENT_EVERY=n: every n-th
+// check says one is due, so the native declines after a whole run (its writes put back: "a declined call changed
+// nothing" checks it); g_eventFired lets the recorded run's decision differ then.
+namespace
+{
+    bool g_eventFired = false;
+    long g_eventDeclines = 0;
+}
+bool PS2Runtime::eeEventWithin(uint64_t) const noexcept
+{
+    static const long every = [] {
+        const char *v = std::getenv("KM_EVENT_EVERY");
+        return v && *v ? std::atol(v) : 0L;
+    }();
+    static long n = 0;
+    if (every > 0 && ++n % every == 0)
+        return g_eventFired = true;
+    return false;
+}
 __m128i PS2Runtime::Load128(uint8_t *, R5900Context *ctx, uint32_t a)
 {
     std::fprintf(stderr, "unexpected Load128 (special address) %08X pc %08X\n", a, ctx ? ctx->pc : 0u);
@@ -5902,6 +5921,7 @@ namespace
             }
             const Outcome original = runFrom(call, [&](R5900Context *ctx) { recompiled(g_ramA, ctx, g_rt); });
             bool accepted = false;
+            g_eventFired = false;
             const Outcome native = runFrom(call, [&](R5900Context *ctx) {
                 kamite::native::RealEnv env{g_ramB, g_rt};
                 accepted = kamite::native::runNative(fn, fn.runReal, env, ctx);
@@ -5942,8 +5962,10 @@ namespace
             if (!fn.footprint)
             {
                 // the recording run agrees with the real run: same decision, context, and bytes where it recorded
-                if (recordedRan != accepted)
+                if (recordedRan != accepted && !(g_eventFired && recordedRan))
                     fail("the recorded run decided otherwise than the real run");
+                else if (g_eventFired && !accepted)
+                    ++g_eventDeclines;
                 else if (accepted)
                 {
                     if (std::memcmp(&recorded.ctx, &native.ctx, sizeof(R5900Context)) != 0)
@@ -6020,6 +6042,11 @@ namespace
         if (fn.flags & NativeFunction::kChargeAtEnd)
         {
             std::printf("%-20s   interrupted (the original stopped at its own checkpoint) %d\n", "", interrupted);
+            if (std::getenv("KM_EVENT_EVERY"))
+            {
+                std::printf("%-20s   declined for an EE event (KM_EVENT_EVERY) %ld\n", "", g_eventDeclines);
+                g_eventDeclines = 0;
+            }
             if (interrupted == ran)
                 fail("every call interrupted: nothing compared");
         }

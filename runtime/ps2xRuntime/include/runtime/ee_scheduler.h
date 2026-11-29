@@ -293,6 +293,12 @@ public:
     void requestStop();
     void postEvent(EeEvent event);
     [[nodiscard]] bool checkpointDue(uint32_t cycles = kGeneratedCheckpointCycles) noexcept;
+    // Would `cycles` more EE cycles (on top of the deferred ones) reach anything checkpointDue's full path acts on: a
+    // pending event, a stop, the next deadline, the time slice's end (ready thread or not: the renewal's cycle sets the
+    // next slice), the host pacing check, the next EE timer event, a GIF_STAT write? Conservative (true can mean nothing
+    // comes due). Kamite's RealEnv::commitOk (the C4 diagnostic, Nov 28: ChkLine declines then, so the original takes
+    // the event where it always did).
+    [[nodiscard]] bool eventWithin(uint64_t cycles) const noexcept;
     void accountCycles(uint32_t cycles) noexcept;
     uint64_t skipIdleCycles() noexcept;
     [[nodiscard]] bool isExecutingGuest() const noexcept;
