@@ -1,4 +1,5 @@
 // Style presets, stage 1. See style_presets.h.
+#include "kamite/guest_address.h"
 #include "kamite/menu_buttons.h"
 #include "kamite/style_presets.h"
 #include "ps2_host_input.h"
@@ -41,7 +42,7 @@ namespace kamite::style_presets
 {
     namespace
     {
-        constexpr uint32_t kCoreSave = 0x569B70u;   // cCoreSave D_00569B70: { cCoreSaveData *data; }
+        constexpr uint32_t kCoreSave = guestAddress(0x569B70u);   // cCoreSave D_00569B70: { cCoreSaveData *data; }
         namespace ent = game::IDBaseEnt;
         namespace work = game::GameWork;
         constexpr uint32_t kSkills = game::CoreSaveData::kSkill;       // char skill[0x80]: -1 = not owned
@@ -196,7 +197,7 @@ namespace kamite::style_presets
         // Continue) gets every change too, so a Continue does not take the styles back to the last checkpoint.
         // (writeStore: also after a move was gained since the checkpoint.)
         constexpr uint32_t kStoreOffset = 0xC00u;
-        constexpr uint32_t kCheckpointPointer = 0x3C264Cu;
+        constexpr uint32_t kCheckpointPointer = guestAddress(0x3C264Cu);
         constexpr uint32_t kStoreMagic = 0x54534D4Bu; // "KMST"
         constexpr uint8_t kStoreVersion = 2u;
         constexpr uint8_t kNoStyle = 0xFFu;
@@ -488,7 +489,7 @@ namespace kamite::style_presets
                 return false;
             if (g_ram[player + 0x2F5u] == 0x2Bu)
                 return false; // the roulette: the d-pad steps the wheel and (Cycle Roulette Target) its target
-            const uint32_t game = rd32(0x3BD6E8u);
+            const uint32_t game = rd32(guestAddress(0x3BD6E8u));
             if (validPointer(game, 0x2000u) && g_ram[game + 0x1AD8u] != 0u)
                 return false; // a tutorial pop-up
             return true;
@@ -690,7 +691,7 @@ namespace kamite::style_presets
                                 g_signal.store(to, std::memory_order_relaxed); // Signal Style Switch (onGeneUpdate)
                                 style_pose::trigger(); // the arm swing (only if Gene is free)
                                 // The switch sound goes with the flash: none while the God Hand is unleashed (K).
-                                const uint32_t gene = rd32(0x7474A0u + 0x5F4u);
+                                const uint32_t gene = rd32(guestAddress(0x7474A0u) + 0x5F4u);
                                 if (validPointer(gene, 0x1700u) && (rd32(gene + 0x15F4u) & 0x10u) == 0u)
                                     style_sfx::play();
                             }
@@ -768,7 +769,7 @@ namespace kamite::style_presets
         // Entry fields: +0x2C flags (0x08000000 = not drawn), +0x50/+0x54 draw position, +0x90 message id.
 
         constexpr uint32_t kNoDraw = game::kIdentFlagNoDraw;
-        constexpr uint32_t kMessageBankPointer = 0x3C23A4u; // *(*(u32 *)0x3C23A4 + 0xC) = the message bank
+        constexpr uint32_t kMessageBankPointer = guestAddress(0x3C23A4u); // *(*(u32 *)0x3C23A4 + 0xC) = the message bank
         constexpr uint16_t kRowMessage = 0x30C4u, kRowShadowMessage = 0x30FEu, kHintMessage = 0x30FFu, kBlankMessage = 0x30D0u;
         // Free (K, Nov 11): message 0x3043 (one more "<7d>" placeholder of bank 3) and the string room 0x1050..0x1150.
         // Strings in the save record's unused tail, past the Store (0xC00..0x1044), rewritten every frame (outside the
@@ -1224,14 +1225,14 @@ namespace kamite::style_presets
         // run to its end on a copy of the registers (game_options.cpp callGuest).
         void playCursorSound(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            constexpr uint32_t kSeCall = 0x2CB8A0u;
+            constexpr uint32_t kSeCall = guestAddress(0x2CB8A0u);
             if (!runtime || !runtime->hasFunction(kSeCall))
                 return;
             PS2Runtime::RecompiledFunction fn = runtime->lookupFunction(kSeCall);
             if (!fn)
                 return;
             const R5900Context saved = *ctx;
-            const uint32_t args[] = {0x5FEE00u, 0u, 0x15Fu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0u, 0u};
+            const uint32_t args[] = {guestAddress(0x5FEE00u), 0u, 0x15Fu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0u, 0u};
             for (int i = 0; i < 7; ++i)
                 SET_GPR_U32(ctx, 4 + i, args[i]);
             ctx->pc = kSeCall; // a hooked function finds its hook by the pc (game_options.cpp callGuest)
@@ -1278,10 +1279,10 @@ namespace kamite::style_presets
         // So record 48 (id 0xF8) is played the game's way with its +0x28 pointed at the style's line for a while (the
         // driver reads the record when the sound starts, SdeIssTblGet 0x374CB8: bank table 0x76DF10, 0x20 a bank, +0
         // count, +4 records), then put back.
-        constexpr uint32_t kSnd = 0x5FEE00u;                       // cSnd
-        constexpr uint32_t kSeCallObj = 0x2CBA48u;                 // cSnd_SeCall(snd, bank, id, obj, 0, 0, 0, 0)
-        constexpr uint32_t kSeStop = 0x2CBBA0u;                    // cSnd_SeStop(snd, handle)
-        constexpr uint32_t kSdeBanks = 0x76DF10u;
+        constexpr uint32_t kSnd = guestAddress(0x5FEE00u);                       // cSnd
+        constexpr uint32_t kSeCallObj = guestAddress(0x2CBA48u);                 // cSnd_SeCall(snd, bank, id, obj, 0, 0, 0, 0)
+        constexpr uint32_t kSeStop = guestAddress(0x2CBBA0u);                    // cSnd_SeStop(snd, handle)
+        constexpr uint32_t kSdeBanks = guestAddress(0x76DF10u);
         constexpr uint32_t kGeneBank = 3u;                         // pl00.ses (checked by its records, else searched)
         constexpr uint32_t kStreamRecord = 48u, kStreamCallId = 0xF8u; // record 48 as the game calls it (bank 0)
         constexpr uint16_t kStreamLine = 14u;                      // record 48's own line ("Shit!")
@@ -1290,7 +1291,7 @@ namespace kamite::style_presets
         // The flash (K, Nov 10: the roulette's; the arm glow's on, effect 0x2E, was too strong): func_00114608 step 1,
         // SetEffect(0, 0xE, gene, 0, -1, -1) for costumes 0..7 even (its jump table 0x41C210); costume = save data +0xAE
         // (cCoreSave_getCostumeNo). None while the God Hand is unleashed (+0x15F4 & 0x10; K liked that).
-        constexpr uint32_t kSetEffect = 0x306528u;
+        constexpr uint32_t kSetEffect = guestAddress(0x306528u);
         void flash(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t gene)
         {
             const uint32_t data = dataPointer();
@@ -1372,7 +1373,7 @@ namespace kamite::style_presets
         // his sounds and effects: from the frame start (the top of the main loop) the sound call gave no voice.
         void onGeneUpdate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            if (!g_ram || GPR_U32(ctx, 4) != rd32(0x7474A0u + 0x5F4u))
+            if (!g_ram || GPR_U32(ctx, 4) != rd32(guestAddress(0x7474A0u) + 0x5F4u))
                 return;
             if (g_switchedInPlay.exchange(false, std::memory_order_relaxed) && validPointer(GPR_U32(ctx, 4), 0x1700u))
                 widenChainWindow(GPR_U32(ctx, 4));
@@ -1604,10 +1605,10 @@ namespace kamite::style_presets
         g_signalOn = !(signal && *signal == '0');
         KM_INFO(Game, "style switching: " << (g_enabled ? "on" : "off") << (g_signalOn ? ", signal style switch" : ""));
         ps2x::pnach::addFrameHook(&onVblank);
-        FunctionHooks::instance().observeEntry(0x14FB48u, "cObjBase_SetSeqEffect (styles: chain window, signal)", &onGeneUpdate);
+        FunctionHooks::instance().observeEntry(guestAddress(0x14FB48u), "cObjBase_SetSeqEffect (styles: chain window, signal)", &onGeneUpdate);
         style_pose::install(runtime); // idle until a signalled switch
-        FunctionHooks::instance().observeEntry(0x2AAA40u, "cIDBase_move (style list)", &onLayoutMove);
-        FunctionHooks::instance().observeEntry(0x16DC18u, "cSubScrWaza draw (style list)", &onWazaDraw);
+        FunctionHooks::instance().observeEntry(guestAddress(0x2AAA40u), "cIDBase_move (style list)", &onLayoutMove);
+        FunctionHooks::instance().observeEntry(guestAddress(0x16DC18u), "cSubScrWaza draw (style list)", &onWazaDraw);
         ps2xRegisterHostHook("km_styles_text", &onTextSetup);
         ps2xSetPatchFlag("styles", g_enabled);
 #if defined(KAMITE_HAS_GS_MENU)

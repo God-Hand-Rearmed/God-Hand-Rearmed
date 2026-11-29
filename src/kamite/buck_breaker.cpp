@@ -1,5 +1,6 @@
 // Buck Breaker: the punish for stunned enemies, per style. See buck_breaker.h; research in the project's
 // claude/punish-notes.md (SLUS_215.03, Nov 7).
+#include "kamite/guest_address.h"
 #include "kamite/buck_breaker.h"
 
 #include "kamite/disc_files.h"
@@ -52,11 +53,11 @@ namespace kamite::buck_breaker
         // enemy number: a0 = number - 0x205 at 0x2DD028, the table 0x44D430 (0x7A cases), out of range = the default
         // case (SUPLEX). Each case calls cActionButton_set(0x568288, 0xA, word, 0, callback, enemy, 0); the callback puts
         // Gene and the enemy into the punish's states, and neither looks at the number again.
-        constexpr uint32_t kCaseTable = 0x44D430u, kCases = 0x7Au;
-        constexpr uint32_t kSuplexCase = 0x2DD050u;
+        constexpr uint32_t kCaseTable = guestAddress(0x44D430u), kCases = 0x7Au;
+        constexpr uint32_t kSuplexCase = guestAddress(0x2DD050u);
         // The case each pick goes to, and the a0 that reaches it: Pummel 0x209 (the shared callback 0x2DD270), Spanking
         // 0x21A, Suplex out of range (the default), Stinger 0x20A, Cobra Twist 0x205.
-        constexpr uint32_t kPickCase[kPickCount] = {0u, 0x2DD168u, 0x2DD148u, kSuplexCase, 0x2DD090u, 0x2DD22Cu};
+        constexpr uint32_t kPickCase[kPickCount] = {0u, guestAddress(0x2DD168u), guestAddress(0x2DD148u), kSuplexCase, guestAddress(0x2DD090u), guestAddress(0x2DD22Cu)};
         constexpr uint32_t kPickIndex[kPickCount] = {0u, 0x209u - 0x205u, 0x21Au - 0x205u, kCases, 0x20Au - 0x205u, 0u};
         // The generic punishes' cases (K, Nov 7: only these are replaced): Suplex (and the default), Stinger, Pummel
         // (0x218's own branch to the shared callback, the 17-number group), Spanking, the nine that flip Suplex / Pummel
@@ -64,7 +65,7 @@ namespace kamite::buck_breaker
         // GORILLA SUPLEX and then PUMMEL over it on +0x621 == 0, PUMMEL on 1, so players only ever get a Pummel). Left
         // alone: Stake Driver 0x2DD070 (the midgets), Gorilla Suplex 0x2DD128, the four Pummels with their own motions
         // 0x2DD1C0 / 1D4 / 1E8 / 1FC.
-        constexpr uint32_t kGenericCases[] = {kSuplexCase, 0x2DD090u, 0x2DD0B0u, 0x2DD118u, 0x2DD148u, 0x2DD168u, 0x2DD17Cu, 0x2DD22Cu};
+        constexpr uint32_t kGenericCases[] = {kSuplexCase, guestAddress(0x2DD090u), guestAddress(0x2DD0B0u), guestAddress(0x2DD118u), guestAddress(0x2DD148u), guestAddress(0x2DD168u), guestAddress(0x2DD17Cu), guestAddress(0x2DD22Cu)};
 
         std::atomic<int> g_pick{Normal}; // the pick in force (EE thread: each vblank and on a change)
         std::atomic<bool> g_enabled{false}; // [Game] BuckBreaker, switched live (K, Nov 13); off: the game's punishes
@@ -377,8 +378,8 @@ namespace kamite::buck_breaker
         // strings). Ours: +0x1480, 16 bytes, with a magic and a checksum (a new game's memset or another tool's bytes read
         // as "all Normal"). The checkpoint slot (a whole copy of the record taken at every room change and put back on
         // Continue) gets every change too, as style_presets does.
-        constexpr uint32_t kCoreSave = 0x569B70u; // cCoreSave D_00569B70: { cCoreSaveData *data; }
-        constexpr uint32_t kCheckpointPointer = 0x3C264Cu;
+        constexpr uint32_t kCoreSave = guestAddress(0x569B70u); // cCoreSave D_00569B70: { cCoreSaveData *data; }
+        constexpr uint32_t kCheckpointPointer = guestAddress(0x3C264Cu);
         constexpr uint32_t kSaveSize = game::CoreSaveData::kSize;
         constexpr uint32_t kSkills = game::CoreSaveData::kSkill;
         constexpr uint32_t kBlockOffset = 0x1480u;
@@ -501,7 +502,7 @@ namespace kamite::buck_breaker
         constexpr int kNameRow0 = 0x13, kNameRow3 = 0x16, kNameRow4 = 0x17, kButtonRow4 = 0x1E, kCursorFrame = 0x01,
                       kReturnFrame = 0x18;
         constexpr int8_t kRow0 = 0;
-        constexpr uint32_t kCursorTable = 0x420000u;
+        constexpr uint32_t kCursorTable = guestAddress(0x420000u);
         constexpr uint32_t kColumn1Places = kCursorTable + 0x30u; // column 1's rows: (x, y) floats, 8 bytes each
         constexpr uint32_t kInfoRecord = 53u;                             // "Attack Str" (id -1: by its index)
         constexpr float kInfoX = 395.0f, kInfoY = 353.0f;                 // its record's position (the check)
@@ -521,7 +522,7 @@ namespace kamite::buck_breaker
         constexpr uint16_t kSlotMessage = 0x3044u;  // a "<7d>" placeholder of the core bank (style_presets uses others)
         constexpr uint32_t kSlotText = 0x000FFC00u; // guest scratch below the ELF (tutorial_text.cpp keeps the map)
         constexpr uint32_t kSlotTextRoom = 0x100u;
-        constexpr uint32_t kMessageBankPointer = 0x3C23A4u; // *(*(u32 *)0x3C23A4 + 0xC) = the core message bank
+        constexpr uint32_t kMessageBankPointer = guestAddress(0x3C23A4u); // *(*(u32 *)0x3C23A4 + 0xC) = the core message bank
         constexpr uint16_t kSpace = 0x10u, kEnd = 0x8001u;
         // The menu command words (GameWork +0x1A0 pressed, +0x1B0 repeat), as the screen's input 0x16DF38 tests them:
         // down / up on the repeat word, left / right, OK (bit 28) and Cancel (bit 29) on the pressed one. The menu
@@ -530,8 +531,8 @@ namespace kamite::buck_breaker
         constexpr uint64_t kCmdUp = ((0x8000ull << 24) | 0x8000ull) << 9;
         constexpr uint64_t kCmdSide = ((0xC000ull << 24) | 0xC000ull) << 12;
         constexpr uint64_t kCmdOk = 0x10000000ull, kCmdCancel = 0x20000000ull;
-        constexpr uint32_t kSeCall = 0x2CB8A0u, kCursorSound = 0x15Fu; // the screen's cursor sound (0x16DFC4)
-        constexpr uint32_t kTrans = 0x2AAC28u;                          // cIDBase_trans
+        constexpr uint32_t kSeCall = guestAddress(0x2CB8A0u), kCursorSound = 0x15Fu; // the screen's cursor sound (0x16DFC4)
+        constexpr uint32_t kTrans = guestAddress(0x2AAC28u);                          // cIDBase_trans
 
         bool g_onSlot = false;   // the cursor is on our slot (the game's stays on row 0)
         uint32_t g_faked = 0u;   // the screen whose cursor reads -1 for its update (put back at its last move call)
@@ -573,7 +574,7 @@ namespace kamite::buck_breaker
 
         void cursorSound(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            callGuest(rdram, ctx, runtime, kSeCall, {0x5FEE00u, 0u, kCursorSound, 0xFFFFFFFFu, 0xFFFFFFFFu, 0u, 0u});
+            callGuest(rdram, ctx, runtime, kSeCall, {guestAddress(0x5FEE00u), 0u, kCursorSound, 0xFFFFFFFFu, 0xFFFFFFFFu, 0u, 0u});
         }
 
         // "Attack Str" (entries[53], checked by its record's position), when the screen still has it.
@@ -949,10 +950,10 @@ namespace kamite::buck_breaker
         ps2x::pnach::addFrameHook(&onVblank);
         ps2x::savestate::onLoaded(&refreshPick); // before the game's first frame after a load
         FunctionHooks &hooks = FunctionHooks::instance();
-        hooks.observeEntry(0x16C730u, "cSubScrWaza update (Buck Breaker)", &onWazaUpdate);
-        hooks.observeEntry(0x16DF38u, "cSubScrWaza input (Buck Breaker)", &onWazaInput);
-        hooks.observeEntry(0x2AAA40u, "cIDBase_move (Buck Breaker)", &onLayoutMove);
-        hooks.observeEntry(0x1F7858u, "cActionButton_set (Buck Breaker: SUPLEX over a Gorilla Suplex)", &onPromptSet);
+        hooks.observeEntry(guestAddress(0x16C730u), "cSubScrWaza update (Buck Breaker)", &onWazaUpdate);
+        hooks.observeEntry(guestAddress(0x16DF38u), "cSubScrWaza input (Buck Breaker)", &onWazaInput);
+        hooks.observeEntry(guestAddress(0x2AAA40u), "cIDBase_move (Buck Breaker)", &onLayoutMove);
+        hooks.observeEntry(guestAddress(0x1F7858u), "cActionButton_set (Buck Breaker: SUPLEX over a Gorilla Suplex)", &onPromptSet);
         KM_INFO(Game, "buck breaker: " << (g_enabled ? "on (punish slot on the Techniques screen)" : "off ([Game] BuckBreaker=0)"));
     }
 

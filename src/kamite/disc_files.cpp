@@ -66,7 +66,11 @@ namespace kamite::disc_files
                         return;
                     const std::string path = prefix.empty() ? nameAt(name) : prefix + "/" + nameAt(name);
                     if (type == 1)
-                        walk(value, path, depth + 1);
+                    {
+                        // The PAL FST uses zero for empty directories.
+                        if (value != 0)
+                            walk(value, path, depth + 1);
+                    }
                     else if (type == 2)
                         out[lower(path)] = value;
                     else

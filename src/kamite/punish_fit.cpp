@@ -53,6 +53,7 @@
 // not fix its model). Values in the file are at size 1; placement is scaled by the enemy's size, heights are the
 // model's own (the actor's scale applies).
 
+#include "kamite/guest_address.h"
 #include "kamite/punish_fit.h"
 #include "kamite/paths.h"
 
@@ -94,7 +95,7 @@ namespace kamite::punish_fit
     {
         namespace work = game::GameWork;
 
-        constexpr uint32_t kAlign = 0x001299F0u, kStartMotion = 0x002A8578u;
+        constexpr uint32_t kAlign = guestAddress(0x001299F0u), kStartMotion = guestAddress(0x002A8578u);
         constexpr float kPi = 3.14159265358979f, kDegrees = kPi / 180.0f;
         constexpr uint32_t kEm00Entries = 3998u;
 
@@ -118,9 +119,9 @@ namespace kamite::punish_fit
             Punish punish;
             uint16_t geneMotion;
         };
-        constexpr Call kCalls[] = {{0x0011770Cu, Suplex, 333},     {0x00117AC8u, Stinger, 811}, {0x00117B90u, Stinger, 813},
-                                   {0x00117E40u, Stinger, 815},    {0x0011825Cu, CobraTwist, 1551}, {0x00118790u, Spanking, 1337},
-                                   {0x0011806Cu, GorillaSuplex, 3840}};
+        constexpr Call kCalls[] = {{guestAddress(0x0011770Cu), Suplex, 333},     {guestAddress(0x00117AC8u), Stinger, 811}, {guestAddress(0x00117B90u), Stinger, 813},
+                                   {guestAddress(0x00117E40u), Stinger, 815},    {guestAddress(0x0011825Cu), CobraTwist, 1551}, {guestAddress(0x00118790u), Spanking, 1337},
+                                   {guestAddress(0x0011806Cu), GorillaSuplex, 3840}};
         constexpr uint8_t kGenePhase[kPunishCount] = {57u, 59u, 61u, 62u, 60u};
         const char *const kNames[kPunishCount] = {"Suplex", "Stinger", "Cobra Twist", "Spanking", "Gorilla Suplex"};
         const char *const kFileNames[kPunishCount] = {"Suplex", "Stinger", "CobraTwist", "Spanking", "GorillaSuplex"};
@@ -133,7 +134,7 @@ namespace kamite::punish_fit
         constexpr uint32_t kParts = 0x144u, kPartCount = 0x2B4u, kPartOffset = 0xE0u, kPartParent = 0x148u;
         constexpr uint32_t kPartRotation = 0x100u; // the part's rotation x, y, z (radians; the motion samples into it)
         constexpr uint32_t kPartAnchor = 0xD0u;    // -> the local matrix's position (the motion samples translations into it)
-        constexpr uint32_t kMotionSample = 0x00158328u, kCalcParts = 0x00149EB8u;
+        constexpr uint32_t kMotionSample = guestAddress(0x00158328u), kCalcParts = guestAddress(0x00149EB8u);
         constexpr uint32_t kMotionPlaying = 0x428u, kMotionFrame = 0x430u;
         // A fit variant for models drawn with the detailed bust (Money above 100%, K Nov 15: the chest grab has a fit for
         // each bust): kept with the node= variants under this name (no mesh node name starts with '+').

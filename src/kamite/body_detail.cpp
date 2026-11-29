@@ -1,4 +1,5 @@
 // The women's detailed bust / seat at run time (see body_detail.h).
+#include "kamite/guest_address.h"
 #include "kamite/body_detail.h"
 #include "kamite/body_detail_build.h"
 #include "kamite/bone_tweaks.h"
@@ -62,8 +63,8 @@ namespace kamite::body_detail
             // not el09 (the bathtub Olivia: no hips)
         };
 
-        constexpr uint32_t kGetMeshPtr = 0x0014B6F8u;    // cModel_getMeshPtr(model, index)
-        constexpr uint32_t kTransCallSite = 0x0014A4C0u; // the return address of its first call in cModel_Trans
+        constexpr uint32_t kGetMeshPtr = guestAddress(0x0014B6F8u);    // cModel_getMeshPtr(model, index)
+        constexpr uint32_t kTransCallSite = guestAddress(0x0014A4C0u); // the return address of its first call in cModel_Trans
         constexpr uint32_t kMeshHead = 0x25Cu, kNodeNext = 0x404u, kNodeInfo = 0x414u, kInfoName = 0x8u, kNodeMdb = 0x388u;
         constexpr float kOn = 1.0005f; // Money / Cash above 100% (they are stored as scales)
         constexpr float kStrapLift = 0.004f; // Olivia's thigh straps: 4 mm out (they sat 0.4-1.7 mm off her thighs)
@@ -338,7 +339,7 @@ namespace kamite::body_detail
         // from 0x1C20) by each of its three lists (DEF / ALPHA / COKPIT), so a frame's textures per list must fit in
         // 0x1800 blocks (1.5 MB) below the top of the GS's 4 MB. Logs each list's highest use so far (in KB, at every new
         // high 64 KB above the last one logged), to see what the bigger Olivia costs.
-        constexpr uint32_t kVramReset = 0x00150AA8u, kVram = 0x004664A0u;
+        constexpr uint32_t kVramReset = guestAddress(0x00150AA8u), kVram = guestAddress(0x004664A0u);
         constexpr uint32_t kTexEnd[3] = {0x3DC60u, 0x3DC78u, 0x3DC6Cu}; // DEF, ALPHA, COKPIT: the next texture block
         uint32_t g_vramPeak[3] = {}, g_vramLogged[3] = {};
         void onVramReset(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)

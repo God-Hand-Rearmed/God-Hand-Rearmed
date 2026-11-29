@@ -6,6 +6,7 @@
 // waist bend. Placement moves Gene every frame; the heights and the bend rewrite the pair's motions as they start.
 // resources/punish_fit.txt (punish_fit.txt next to the exe overrides it, for trying a fit without a rebuild).
 
+#include "kamite/guest_address.h"
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -27,8 +28,8 @@ namespace kamite::punish_fit
 
     // Guest memory for the rewritten motions: the DLL slot hole's free top, above Buck Breaker's motions
     // (function_hooks' hole guard skips it).
-    inline constexpr uint32_t kRewriteArea = 0x00810000u;
-    inline constexpr uint32_t kRewriteAreaEnd = 0x00860000u;
+    inline constexpr uint32_t kRewriteArea = guestAddress(0x00810000u);
+    inline constexpr uint32_t kRewriteAreaEnd = guestAddress(0x00860000u);
 
     // Wraps the pair placement, observes motion starts, loads the fits; they act while [Game] BuckBreaker is on.
     void install(PS2Runtime &runtime, const std::filesystem::path &exeDir);

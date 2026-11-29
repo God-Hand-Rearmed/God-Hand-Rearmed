@@ -1,3 +1,4 @@
+#include "kamite/guest_address.h"
 #include "kamite/style_pose.h"
 
 #include "kamite/function_hooks.h"
@@ -25,8 +26,8 @@ namespace kamite::style_pose
         // tools/models/mot.py). Running the game's pose function on the turn instead (948a609) moved more than the
         // arms: it writes translations (hips, the leg IK targets 20 / 24) through part pointers (+0xD0) outside what
         // was put back: K saw his legs freeze and the model shift.
-        constexpr uint32_t kMotionPose = 0x158328u;
-        constexpr uint32_t kPlayer = 0x7474A0u + 0x5F4u; // GameWork's player
+        constexpr uint32_t kMotionPose = guestAddress(0x158328u);
+        constexpr uint32_t kPlayer = guestAddress(0x7474A0u) + 0x5F4u; // GameWork's player
         constexpr uint32_t kTurnMotion = 30u;
         constexpr uint32_t kFirstBone = 1u, kLastBone = 16u; // spine, chest, neck, head (1-4: a share), arms (R 5-10, L 11-16)
         constexpr uint32_t kFirstArm = 5u;

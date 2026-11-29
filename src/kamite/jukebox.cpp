@@ -1,4 +1,5 @@
 // See jukebox.h.
+#include "kamite/guest_address.h"
 #include "kamite/jukebox.h"
 
 #include "kamite/function_hooks.h"
@@ -16,7 +17,7 @@ namespace kamite::jukebox
         constexpr uint32_t kJukeBoxOpen = game::GameWork::address(0x10u); // D_007474B0 (GameWork+0x10): JukeBox_Load's object, 0 when closed
         constexpr uint32_t kGameFlags = game::GameWork::address(game::GameWork::kFlags5D8); // GameWork.flags5D8, the game-state word
         constexpr uint32_t kPlayerOff = game::kFlags5D8PlayerOff; // its bits that stop the player's Move (func_001F6C40 sets them)
-        constexpr uint32_t kPlayerMove = 0x100530u;   // the player's Move (vtable 0x41B6A0 + 0x54)
+        constexpr uint32_t kPlayerMove = guestAddress(0x100530u);   // the player's Move (vtable 0x41B6A0 + 0x54)
 
         GuestFunction g_move = nullptr;
 

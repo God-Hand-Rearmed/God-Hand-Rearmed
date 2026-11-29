@@ -1,3 +1,4 @@
+#include "kamite/guest_address.h"
 #include "kamite/strafing_tiger.h"
 
 #include "kamite/function_hooks.h"
@@ -20,7 +21,7 @@ namespace kamite::strafing_tiger
         // walking and idle steps run it every frame after moveMotion filled the delta (frame_patches' held vblank too).
         // Under Strafing Tiger the walking steps' delta is turned by the slide angle first and put back after, so only
         // where he goes changes: the motion, its pose and everything else that reads the delta stay the game's.
-        constexpr uint32_t kAddNullSpeed = 0x0014F928u;
+        constexpr uint32_t kAddNullSpeed = guestAddress(0x0014F928u);
         constexpr uint32_t kPlayerPointer = game::GameWork::address(game::GameWork::kPlayerObj);
 
         std::atomic<bool> g_setting{false};

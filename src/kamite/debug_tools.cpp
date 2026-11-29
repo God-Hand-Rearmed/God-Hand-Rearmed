@@ -39,6 +39,7 @@
 // (1 white, 2 black), t1 = doorArg), the one func_002BF568 (ScenarioStep_runJumpKind) uses to restart a room where Gene stands. Only rooms whose
 // module is on the retail disc are listed (the table also has the developers' test rooms). The landing point's story
 // flags are not set: saving after a jump can leave the save in a state the game never makes.
+#include "kamite/guest_address.h"
 #include "kamite/debug_tools.h"
 #include "kamite/disc_files.h"
 #include "kamite/hitbox_overlay.h"
@@ -83,8 +84,8 @@ namespace kamite::debug_tools
     {
         using namespace kamite::game;
 
-        constexpr uint32_t kForcedDoorJump = 0x001FFF30u; // func_001FFF30 (cScenario_beginRoomJumpForce's body)
-        constexpr uint32_t kDoor = 0x00583EC0u;           // D_00583EC0, the door jump's cDoor
+        constexpr uint32_t kForcedDoorJump = guestAddress(0x001FFF30u); // func_001FFF30 (cScenario_beginRoomJumpForce's body)
+        constexpr uint32_t kDoor = guestAddress(0x00583EC0u);           // D_00583EC0, the door jump's cDoor
         constexpr uint32_t kLanding = 0x000FFF00u;        // 16 bytes of guest scratch for the landing position
                                                           // (below the ELF, past npc_poses' slots, unused by the game)
         constexpr uint32_t kFadeBlack = 2u;
@@ -93,8 +94,8 @@ namespace kamite::debug_tools
         // one-shot keys = broken / taken objects and opened doors, the rooms' own words) and the save record's
         // remembered drops (data +0x288 count = 1, +0x28A 0x80 x 0x10, stage 0xFFFF = free). Pages 1..3 belong to
         // a room in every stage (D_003C26C0), so a jump to another stage read the last stage's page before.
-        constexpr uint32_t kRoomPages = 0x005E9CB8u, kRoomPagesSize = 7u * 0x1650u;
-        constexpr uint32_t kCoreSave = 0x00569B70u; // cCoreSave: -> the 0x14A0-byte record
+        constexpr uint32_t kRoomPages = guestAddress(0x005E9CB8u), kRoomPagesSize = 7u * 0x1650u;
+        constexpr uint32_t kCoreSave = guestAddress(0x00569B70u); // cCoreSave: -> the 0x14A0-byte record
         constexpr float kPi = 3.1415927f;
 
         struct Switch
@@ -123,7 +124,7 @@ namespace kamite::debug_tools
         std::atomic<bool> g_oneHitKills{false};
         std::atomic<bool> g_enemiesDizzy{false};
         std::atomic<int> g_enemiesAlive{0};   // game thread -> UI: live enemies this frame
-        constexpr uint32_t kEnemyList = 0x5864F0u + 0x500u; // cEmManage: the first used slot
+        constexpr uint32_t kEnemyList = guestAddress(0x5864F0u) + 0x500u; // cEmManage: the first used slot
         constexpr uint32_t kObjHpMax = 0x548u, kObjHp = 0x54Au; // cGameObj: shorts
 
         // A flag word some of whose bits the Debug tab keeps set while ticked. Untick a bit and it gets the value the

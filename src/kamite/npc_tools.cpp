@@ -16,6 +16,7 @@
 // chooser's change stands when that check said yes during it), and it turns to face Gene: it fights from where it
 // stands. After a lunge it stays where the lunge ended.
 //
+#include "kamite/guest_address.h"
 #include "kamite/npc_tools.h"
 #include "kamite/debug_tools.h"
 #include "kamite/function_hooks.h"
@@ -52,9 +53,9 @@ namespace kamite::npc_tools
         using namespace kamite::game;
         using Clock = std::chrono::steady_clock;
 
-        constexpr uint32_t kEmManage = 0x005864F0u, kEmList = kEmManage + 0x500u;
-        constexpr uint32_t kDefeatAll = 0x001EF978u; // ColiseumBattle_DefeatAllEnemies (no args)
-        constexpr uint32_t kAttackNow = 0x00262AA8u, kIdleCommon = 0x00211C08u, kIdleBoss = 0x0023D7D0u;
+        constexpr uint32_t kEmManage = guestAddress(0x005864F0u), kEmList = kEmManage + 0x500u;
+        constexpr uint32_t kDefeatAll = guestAddress(0x001EF978u); // ColiseumBattle_DefeatAllEnemies (no args)
+        constexpr uint32_t kAttackNow = guestAddress(0x00262AA8u), kIdleCommon = guestAddress(0x00211C08u), kIdleBoss = guestAddress(0x0023D7D0u);
 
         // cGameObj / cEm00 fields used here.
         constexpr uint32_t kObjPos = 0x0F0u, kObjHeading = 0x104u, kObjFlags = 0x250u, kObjKind = 0x2FEu;
@@ -152,7 +153,7 @@ namespace kamite::npc_tools
         bool g_callActive = false;
         uint32_t g_moveRa = 0;        // Move's caller, given back before Move runs
         int g_moveQuiet = 0;          // frames with calls waiting and no Move seen
-        constexpr uint32_t kMove = 0x0030EEE8u;
+        constexpr uint32_t kMove = guestAddress(0x0030EEE8u);
         GuestFunction g_origMove = nullptr;
 
         void queueCall(const R5900Context &, uint32_t address, std::initializer_list<uint32_t> args,

@@ -137,6 +137,7 @@
 // the face meshes' colour (+0x3A0/+0x3A4/+0x3A8) eased 0.1 a frame toward (0.9, 0.5, 0.5) and back to white. Gene's
 // head is the mesh HD_00 (pl00.dat's scr; looked up like cModel_getMeshPtr 0x14B730: obj +0x25C list, +0x404 next,
 // +0x414 -> +8 = the name packed in a u64). Driven from the frame hook (deadPanFrame), host calls as debug_tools does.
+#include "kamite/guest_address.h"
 #include "kamite/game_options.h"
 #include "kamite/punter_plate.inc"
 #include "kamite/frame_patches.h"
@@ -172,8 +173,8 @@ namespace kamite
         // The BGM nodes are the pool cSnd::node[16] (0xDC bytes each) at cSnd (0x5FEE00) + 0x2380 (the decomp's
         // cSnd.h); the volume setters get a pointer to one of them. The first version of this option looked for a
         // vtable at node+0x80, which these nodes do not have (KAMITE_TRACE=GAME showed node 0x601180, vtable 0).
-        constexpr uint32_t kBgmPool = 0x5FEE00u + 0x2380u;
-        constexpr uint32_t kStreamVolume1 = 0x373FF0u, kStreamVolumeN = 0x3745C0u; // the stream volume setters
+        constexpr uint32_t kBgmPool = guestAddress(0x5FEE00u) + 0x2380u;
+        constexpr uint32_t kStreamVolume1 = guestAddress(0x373FF0u), kStreamVolumeN = guestAddress(0x3745C0u); // the stream volume setters
         constexpr uint32_t kBgmNodeSize = 0xDCu;
         constexpr uint32_t kBgmNodeCount = 16u;
 
@@ -201,7 +202,7 @@ namespace kamite
         }
 
         // Replaces lw v1,0x0(a0) at 0x1FAC58 (cCoreSave_getGodItem; flag roulette_no_orbs).
-        constexpr uint32_t kNonZeroByte = 0x429890u; // '8' of the class name "8cOmGlass" (.rodata)
+        constexpr uint32_t kNonZeroByte = guestAddress(0x429890u); // '8' of the class name "8cOmGlass" (.rodata)
         void rouletteNoOrbs(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
             uint32_t save = ram32(rdram, GPR_U32(ctx, 4));
@@ -211,7 +212,7 @@ namespace kamite
         }
 
         // Before lw a1,0x650(sp) at 0x125B84 (func_00125048, flag roulette_no_orbs): s2 = the entry, s5 = the reel ids.
-        constexpr uint32_t kCoreSave = 0x569B70u;
+        constexpr uint32_t kCoreSave = guestAddress(0x569B70u);
         void rouletteGreyWithoutOrbs(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
             const uint32_t save = ram32(rdram, kCoreSave);
@@ -224,10 +225,10 @@ namespace kamite
         }
 
         // Replaces the language loads in func_00125048 (flag dead_pan, always on): 0 (Japanese) once Dead Pan is earned.
-        constexpr uint32_t kLanguage = 0x747A0Cu;     // GameWork +0x56C
-        constexpr uint32_t kSaveFlags = 0x747A28u;    // GameWork +0x588
+        constexpr uint32_t kLanguage = guestAddress(0x747A0Cu);     // GameWork +0x56C
+        constexpr uint32_t kSaveFlags = guestAddress(0x747A28u);    // GameWork +0x588
         constexpr uint32_t kKickMeSignClear = 0x20000000u;
-        constexpr uint32_t kDbgWord2 = 0x747A34u;     // DBG_ALL_GOD_REEL = 0x2
+        constexpr uint32_t kDbgWord2 = guestAddress(0x747A34u);     // DBG_ALL_GOD_REEL = 0x2
         template <int Reg>
         void deadPanLanguage(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
@@ -304,8 +305,8 @@ namespace kamite
 
     namespace
     {
-        constexpr uint32_t kGameWork = 0x7474A0u;
-        constexpr uint32_t kSetEffect = 0x306528u, kKillEffect = 0x306200u;
+        constexpr uint32_t kGameWork = guestAddress(0x7474A0u);
+        constexpr uint32_t kSetEffect = guestAddress(0x306528u), kKillEffect = guestAddress(0x306200u);
         constexpr uint8_t kDeadPanPhase = 41u;
         struct DeadPanLook
         {
@@ -780,7 +781,7 @@ namespace kamite
         {
             if (!g_ram)
                 return -1;
-            const uint32_t gene = ram32(g_ram, 0x747A94u); // GameWork +0x5F4 playerObj
+            const uint32_t gene = ram32(g_ram, guestAddress(0x747A94u)); // GameWork +0x5F4 playerObj
             if (!gene)
                 return -1;
             for (uint32_t slot : {0x6A0u, 0x698u})
@@ -859,10 +860,10 @@ namespace kamite
         }
 
         // ---- Tension is Placable / Off the Cuff (see the top of the file) ------------------------------------------
-        constexpr uint32_t kHeat = 0x5CB000u;          // cHeatSys
-        constexpr uint32_t kHeatSetMode = 0x2A9CC8u;   // cHeatSys_SetHeatMode(heat, mode)
-        constexpr uint32_t kHeatLv = 0x2A9BC0u;        // cHeatSys_GetHeatLv(heat)
-        constexpr uint32_t kHeatLvR2Return = 0x123B08u; // its call in Gene's R2 check
+        constexpr uint32_t kHeat = guestAddress(0x5CB000u);          // cHeatSys
+        constexpr uint32_t kHeatSetMode = guestAddress(0x2A9CC8u);   // cHeatSys_SetHeatMode(heat, mode)
+        constexpr uint32_t kHeatLv = guestAddress(0x2A9BC0u);        // cHeatSys_GetHeatLv(heat)
+        constexpr uint32_t kHeatLvR2Return = guestAddress(0x123B08u); // its call in Gene's R2 check
         constexpr uint32_t kPlUnleashed = 0x10u;        // Gene +0x15F4
         std::atomic<bool> g_tensionPlacable{false}, g_offTheCuff{false};
         GuestFunction g_heatLv = nullptr;
@@ -941,7 +942,7 @@ namespace kamite
         }
 
         // ---- Sway Bar: the stun gauge under the enemies' health bars (see the top of the file) ---------------------
-        constexpr uint32_t kIdBaseTrans = 0x2AAC28u; // cIDBase_trans(layout)
+        constexpr uint32_t kIdBaseTrans = guestAddress(0x2AAC28u); // cIDBase_trans(layout)
         constexpr float kStunFull = 200.0f;           // func_0026F120's threshold
         constexpr float kStunTime = 150.0f;           // its +0x17CC
         constexpr uint32_t kSwayYellow = 0x0000C0FFu; // r 0xFF, g 0xC0, b 0 (x the fill's blue-white gradient: gold to yellow)
@@ -1100,7 +1101,7 @@ namespace kamite
             const uint32_t bar = GPR_U32(ctx, 16), boss = inGuest(bar) ? ram32(rdram, bar + 0x9Cu) : 0u;
             if (!inGuest(bar) || !inGuest(boss) || ram32(rdram, bar + 0x94u) == 0u)
                 return;
-            const uint32_t sys = 0x747A24u, save = ram32(rdram, 0x569B70u);
+            const uint32_t sys = guestAddress(0x747A24u), save = ram32(rdram, guestAddress(0x569B70u));
             if ((ram32(rdram, sys) & 8u) != 0u || static_cast<int32_t>(ram32(rdram, sys + 8u)) < 0 ||
                 static_cast<int16_t>(ram32(rdram, boss + 0x548u) & 0xFFFFu) == 0 || (ram32(rdram, bar + 0xA0u) & 0x20000000u) == 0u ||
                 (inGuest(save) && (ram32(rdram, save + 0xBB8u) >> 16 & 1u) != 0u) || rdram[bar + 0x19u] != 0u)
@@ -1119,7 +1120,7 @@ namespace kamite
             const uint32_t bar = GPR_U32(ctx, 16), boss = inGuest(bar) ? ram32(rdram, bar + 0x9Cu) : 0u;
             if (!inGuest(bar) || !inGuest(boss) || ram32(rdram, bar + 0x94u) == 0u)
                 return;
-            const uint32_t sys = 0x747A24u, save = ram32(rdram, 0x569B70u);
+            const uint32_t sys = guestAddress(0x747A24u), save = ram32(rdram, guestAddress(0x569B70u));
             if ((ram32(rdram, sys) & 8u) != 0u || static_cast<int32_t>(ram32(rdram, sys + 8u)) < 0 ||
                 static_cast<int16_t>(ram32(rdram, boss + 0x548u) & 0xFFFFu) == 0 || (ram32(rdram, bar + 0xA0u) & 0x20000000u) == 0u ||
                 (inGuest(save) && (ram32(rdram, save + 0xBB8u) >> 16 & 1u) != 0u) || (ram32(rdram, sys + 0x60u) & 0x80000u) != 0u)
@@ -1315,16 +1316,16 @@ namespace kamite
         }
 
         // ---- Cycle Roulette Target: the wheel's greying for a new target (see the top of the file) ----------------
-        constexpr uint32_t kListBuilder = 0x125048u;     // func_00125048(gene): the roulette's move list
-        constexpr uint32_t kSetCommandList = 0x1F7900u;  // cActionButton_setCommandList(mgr, 0xD, matrix, list, count)
+        constexpr uint32_t kListBuilder = guestAddress(0x125048u);     // func_00125048(gene): the roulette's move list
+        constexpr uint32_t kSetCommandList = guestAddress(0x1F7900u);  // cActionButton_setCommandList(mgr, 0xD, matrix, list, count)
         // The target's flash (Nov 24, K: it stayed on the first target): func_0012CC70 links Gene's +0x640 as +0x644 (only
         // while +0x644 is 0) and puts effect 0x61 on it (0x79 on each part for kind 0x26A); ClearLinkedTarget would
         // kill them but returns at once while the roulette's +0x15F4 0x800000 is set.
-        constexpr uint32_t kLinkTarget = 0x12CC70u;      // func_0012CC70(gene)
-        constexpr uint32_t kKillEffectId = 0x306168u;    // KillEffect_306168(group, id, mode)
-        constexpr uint32_t kEffectRecord = 0x306030u;    // func_00306030(0x7419A0, group, id): the effect's EST
-        constexpr uint32_t kLightDel = 0x2D9158u;        // cWorldLight_Del_LightData(0x604700, id, model)
-        constexpr uint32_t kLightSet = 0x2D90B0u;        // cWorldLight_Set_LightData(0x604700, block): copies 0x70 bytes
+        constexpr uint32_t kLinkTarget = guestAddress(0x12CC70u);      // func_0012CC70(gene)
+        constexpr uint32_t kKillEffectId = guestAddress(0x306168u);    // KillEffect_306168(group, id, mode)
+        constexpr uint32_t kEffectRecord = guestAddress(0x306030u);    // func_00306030(0x7419A0, group, id): the effect's EST
+        constexpr uint32_t kLightDel = guestAddress(0x2D9158u);        // cWorldLight_Del_LightData(0x604700, id, model)
+        constexpr uint32_t kLightSet = guestAddress(0x2D90B0u);        // cWorldLight_Set_LightData(0x604700, block): copies 0x70 bytes
 
         // The flash is a light particle (vtable 0x44E640, ESP pool 0x61B7C0, 1024 slots of 0x400, in-use bits at
         // 0x71B7C0 MSB first) that lights its owner's model (cWorldLight, by +0x2B2 id and +0x2B4 model) and turns round
@@ -1336,7 +1337,7 @@ namespace kamite
         // hasn't fired).
         bool moveFlash(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t from, uint32_t to)
         {
-            const uint32_t est = callGuestValue(rdram, ctx, runtime, kEffectRecord, {0x7419A0u, 0u, 0x61u});
+            const uint32_t est = callGuestValue(rdram, ctx, runtime, kEffectRecord, {guestAddress(0x7419A0u), 0u, 0x61u});
             const uint32_t fromPart = ram32(rdram, from + 0x144u), toPart = ram32(rdram, to + 0x144u);
             if (!inGuest(est) || !inGuest(toPart))
                 return false;
@@ -1344,23 +1345,23 @@ namespace kamite
             bool moved = false;
             for (uint32_t slot = 0; slot < 1024u; ++slot)
             {
-                if (((ram32(rdram, 0x71B7C0u + 4u * (slot >> 5)) >> (31u - (slot & 31u))) & 1u) == 0u)
+                if (((ram32(rdram, guestAddress(0x71B7C0u) + 4u * (slot >> 5)) >> (31u - (slot & 31u))) & 1u) == 0u)
                     continue;
-                const uint32_t obj = 0x61B7C0u + slot * 0x400u;
+                const uint32_t obj = guestAddress(0x61B7C0u) + slot * 0x400u;
                 if (ram32(rdram, obj + 0x110u) != record || ram32(rdram, obj + 0x114u) != from)
                     continue;
                 uint16_t light = 0;
                 std::memcpy(&light, rdram + obj + 0x2B2u, 2);
                 const bool lit = ram32(rdram, obj + 0x2B4u) == from;
                 if (lit)
-                    callGuest(rdram, ctx, runtime, kLightDel, {0x604700u, light, from});
+                    callGuest(rdram, ctx, runtime, kLightDel, {guestAddress(0x604700u), light, from});
                 for (uint32_t o : {0x108u, 0x114u, 0x2B4u, 0x3B4u})
                     if (ram32(rdram, obj + o) == from)
                         put32(rdram, obj + o, to);
                 if (ram32(rdram, obj + 0x350u) == fromPart)
                     put32(rdram, obj + 0x350u, toPart);
                 if (lit)
-                    callGuest(rdram, ctx, runtime, kLightSet, {0x604700u, obj + 0x360u});
+                    callGuest(rdram, ctx, runtime, kLightSet, {guestAddress(0x604700u), obj + 0x360u});
                 moved = true;
             }
             return moved;
@@ -1373,7 +1374,7 @@ namespace kamite
         // roll. The entry motion animates those bones (the fly-in), so a replayed motion flew the camera in again (K,
         // Nov 5). After a target change the bones' settled values are held at each camera update until the roulette
         // ends: the camera turns with Gene's eased turn instead.
-        constexpr uint32_t kPartsCamera = 0x463970u, kPartsCameraUpdate = 0x1399A0u;
+        constexpr uint32_t kPartsCamera = guestAddress(0x463970u), kPartsCameraUpdate = guestAddress(0x1399A0u);
         struct CameraHold
         {
             bool active = false;
@@ -1429,9 +1430,9 @@ namespace kamite
         // again when the target changes (K: the bark with the camera's turn, not at the opening's end). Both run inside
 // Gene's own moveMotion with the scheduler held (beginHostCall): a thread switch unwinding the first pose call
 // returned into the second with the clock swapped and the registers set for it (K, Nov 5: a hang on rapid switching).
-        constexpr uint32_t kMotionPose = 0x158328u;                    // func_00158328(obj)
-        constexpr uint32_t kSeCall = 0x2CBA48u;                        // cSnd_SeCall(snd, bank, id, obj, t0..t3)
-        constexpr uint32_t kSeqCtr = 0x2C7FD0u, kSeqCtrEnd = 0x2C8AD8u; // Motion_seq_ctr: a motion's events
+        constexpr uint32_t kMotionPose = guestAddress(0x158328u);                    // func_00158328(obj)
+        constexpr uint32_t kSeCall = guestAddress(0x2CBA48u);                        // cSnd_SeCall(snd, bank, id, obj, t0..t3)
+        constexpr uint32_t kSeqCtr = guestAddress(0x2C7FD0u), kSeqCtrEnd = guestAddress(0x2C8AD8u); // Motion_seq_ctr: a motion's events
         constexpr float kRouletteHold = 15.0f;                         // the entry motion's hold starts here
         GuestFunction g_motionPose = nullptr;
         struct OpeningReplay
@@ -1491,7 +1492,7 @@ namespace kamite
             const uint32_t ra = GPR_U32(ctx, 31);
             if (ra < kSeqCtr || ra >= kSeqCtrEnd || !ps2xPatchFlag("roulette_cycle") || g_openingSounds.size() >= 8u)
                 return;
-            const uint32_t gene = ram32(rdram, 0x7474A0u + 0x5F4u);
+            const uint32_t gene = ram32(rdram, guestAddress(0x7474A0u) + 0x5F4u);
             if (!inGuest(gene) || GPR_U32(ctx, 7) != gene || rdram[gene + 0x2F4u] != 0u || rdram[gene + 0x2F5u] != 0x2Bu)
                 return;
             const float at = ramF(rdram, gene + 0x430u);
@@ -1553,7 +1554,7 @@ namespace kamite
                         if (id == kBallBusterReel)
                         {
                             g_plate = ram32(rdram, list + 12u * j);
-                            setPlate(rdram, g_plate, punterWanted(rdram, ram32(rdram, 0x7474A0u + 0x5F4u)));
+                            setPlate(rdram, g_plate, punterWanted(rdram, ram32(rdram, guestAddress(0x7474A0u) + 0x5F4u)));
                         }
                     }
                 }
@@ -1562,7 +1563,7 @@ namespace kamite
             // The wheel (*(0x3BD6E8) + 0xEA0, BlendSetup_load's copy): reel ids at +0x36C (u16, count +0x3B2), greyed
             // flags at +0x3FA; the action button's own table at 0x5686A0. A command: +4 reel id (u16), +8 greyed.
             const uint32_t list = GPR_U32(ctx, 7), count = GPR_U32(ctx, 8);
-            const uint32_t game = ram32(rdram, 0x3BD6E8u);
+            const uint32_t game = ram32(rdram, guestAddress(0x3BD6E8u));
             // The list is on the builder's stack, which (run from the frame hook) can sit above inGuest's range.
             if (inGuest(game) && list >= 0x100000u && list + 12u * count <= PS2_RDRAM_SIZE && count <= 36u)
             {
@@ -1580,7 +1581,7 @@ namespace kamite
                         if (listId != id)
                             continue;
                         rdram[wheel + 0x3FAu + i] = rdram[list + 12u * j + 8u];
-                        rdram[0x5686A0u + i] = rdram[list + 12u * j + 8u];
+                        rdram[guestAddress(0x5686A0u) + i] = rdram[list + 12u * j + 8u];
                         break;
                     }
                 }
@@ -1814,7 +1815,7 @@ namespace kamite
         static bool s_flicked = false;
         static uint16_t s_dpadWas = 0;
         static int s_ease = 0;
-        const uint32_t gene = ram32(rdram, 0x7474A0u + 0x5F4u);
+        const uint32_t gene = ram32(rdram, guestAddress(0x7474A0u) + 0x5F4u);
         const bool roulette = inGuest(gene) && rdram[gene + 0x2F4u] == 0u && rdram[gene + 0x2F5u] == 0x2Bu;
         // Ball Buster's plate follows the target while the wheel is up. The pick's flash (the plate flying off as the
         // move starts) plays after Gene has left the roulette state, so the last choice is held 3 s past it (K, Nov 5:
@@ -1828,7 +1829,7 @@ namespace kamite
         }
         else if (s_hold > 0)
             --s_hold;
-        const bool subScreen = (ram32(rdram, 0x747A84u) & 0x08000000u) != 0u;
+        const bool subScreen = (ram32(rdram, guestAddress(0x747A84u)) & 0x08000000u) != 0u;
         if (g_plate != 0u)
             setPlate(rdram, g_plate, s_punter && (roulette || (s_hold > 0 && !subScreen)));
         if (!roulette)
@@ -1852,7 +1853,7 @@ namespace kamite
                 g_replay.active = false;
             else
             {
-                const float rate = ramF(rdram, 0x7474A0u + 0x574u) * (rdram[0x7474A0u + 0x569u] == 1u ? 0.5f : 1.0f);
+                const float rate = ramF(rdram, guestAddress(0x7474A0u) + 0x574u) * (rdram[guestAddress(0x7474A0u) + 0x569u] == 1u ? 0.5f : 1.0f);
                 g_replay.clock += rate > 0.0f ? rate : 1.0f;
                 if (g_replay.clock >= clock)
                     g_replay.active = false;
@@ -1890,7 +1891,7 @@ namespace kamite
 
         // The input: a right-stick flick (the game's pad byte, 0x5E8144; the left stick's x is at 0x5E8146) or a
         // d-pad left / right press (0x5E8242: 0x80 left, 0x20 right; up / down step the wheel).
-        const uint8_t rx = rdram[0x5E8144u];
+        const uint8_t rx = rdram[guestAddress(0x5E8144u)];
         int dir = 0;
         if (rx > 0x60u && rx < 0xA0u)
             s_flicked = false;
@@ -1900,7 +1901,7 @@ namespace kamite
             dir = rx >= 0xC0u ? 1 : -1;
         }
         uint16_t dpad = 0;
-        std::memcpy(&dpad, rdram + 0x5E8242u, 2);
+        std::memcpy(&dpad, rdram + guestAddress(0x5E8242u), 2);
         dpad &= 0xA0u;
         const uint16_t pressed = static_cast<uint16_t>(dpad & ~s_dpadWas);
         s_dpadWas = dpad;
@@ -1911,7 +1912,7 @@ namespace kamite
         if (dir == 0)
             return;
 
-        const uint32_t camera = ram32(rdram, 0x5CAFF0u);
+        const uint32_t camera = ram32(rdram, guestAddress(0x5CAFF0u));
         if (!inGuest(camera))
             return;
         const float ex = ramF(rdram, camera + 0x210u), ez = ramF(rdram, camera + 0x218u);
@@ -1922,7 +1923,7 @@ namespace kamite
             float side; // screen x as an angle, right positive
         };
         std::vector<Candidate> list;
-        uint32_t slot = ram32(rdram, 0x5864F0u + 0x500u);
+        uint32_t slot = ram32(rdram, guestAddress(0x5864F0u) + 0x500u);
         for (int guard = 0; guard < 64 && inGuest(slot); ++guard)
         {
             const uint32_t em = ram32(rdram, slot + 8u);

@@ -2371,6 +2371,7 @@ hook = "km_frame_wait_timer"
 flag = "frame_hook"
 
 # Top of the main loop, after the wait for the next frame: frame divider, stick hold (fps60), L3 dash, frame count.
+# In PAL the hardware-timer branch used at 50 Hz rejoins the vblank branch later, at 0x0030F0C8.
 [[patches.hooks]]
 address = "0x0030ADF4"
 hook = "km_frame_start"

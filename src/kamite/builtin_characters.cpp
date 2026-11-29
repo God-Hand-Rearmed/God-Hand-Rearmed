@@ -6,6 +6,7 @@
 #include "kamite/file_layer.h"
 #include "kamite/hd_textures.h"
 #include "kamite/log.h"
+#include "kamite/paths.h"
 
 // xxHash, header only: PCSX2's copy (hd_textures.cpp includes it the same way).
 #define XXH_INLINE_ALL
@@ -351,7 +352,10 @@ namespace kamite::builtin_characters
     {
         std::vector<fs::path> out;
         std::error_code ec;
-        for (const auto &entry : fs::directory_iterator(exeDir / "resources" / "characters", ec))
+        fs::path root = exeDir / "resources" / "characters";
+        if (!fs::is_directory(root, ec))
+            root = paths::resources() / "characters";
+        for (const auto &entry : fs::directory_iterator(root, ec))
             if (entry.is_directory(ec) && fs::is_regular_file(entry.path() / "character.json", ec))
                 out.push_back(entry.path());
         std::sort(out.begin(), out.end());

@@ -27,6 +27,7 @@
 // rows 0..447, keeps the strip, and writes the result into the file in RAM while the screen is up; for that texture's
 // name it writes the full image (the wall at 6x, the strip from the texture pack's image of the original texture when
 // there is one, else the disc's scaled up) into cache/hd-options (kept between runs) and hands it to the GS.
+#include "kamite/guest_address.h"
 #include "kamite/options_screen.h"
 #include "kamite/paths.h"
 
@@ -36,6 +37,7 @@
 #include "kamite/camera.h"
 #include "kamite/disc_files.h"
 #include "kamite/frame_patches.h"
+#include "kamite/game_disc.h"
 #include "kamite/function_hooks.h"
 #include "kamite/game_layout.h"
 #include "kamite/hd_textures.h"
@@ -68,6 +70,7 @@
 #include "runtime/ps2_audio.h"
 #include "runtime/ps2_game_menu.h"
 #include "runtime/ps2_input_options.h"
+#include "runtime/ps2_pnach.h"
 
 // raylib's image functions (CPU only): the wall's JPEG, cropping and resampling. Its ::Image is not hd_textures::Image.
 #include "raylib.h"
@@ -102,11 +105,11 @@ namespace kamite::options_screen
         // classFADE D_00747470, the screen fade the sub-screen manager runs between screens (col +0x10 -> col2 +0x14
         // over time +0x18 frames, count +0x1A, state +0x1C: bit 0 = drawn; to black holds, from black stops). Its
         // sprite is black at alpha 0x80 and above (the GS clamps).
-        constexpr uint32_t kFade = 0x00747470u;
-        constexpr uint32_t kIdTrans = 0x2AAC28u;   // cIDBase_trans(layout)
-        constexpr uint32_t kIdMove = 0x2AAA40u;    // cIDBase_move(layout)
-        constexpr uint32_t kSePlay = 0x2CB8A0u;    // (0x5FEE00, 0, id, -1, -1, 0, 0): the menus' sound calls
-        constexpr uint32_t kSeManager = 0x5FEE00u;
+        constexpr uint32_t kFade = guestAddress(0x00747470u);
+        constexpr uint32_t kIdTrans = guestAddress(0x2AAC28u);   // cIDBase_trans(layout)
+        constexpr uint32_t kIdMove = guestAddress(0x2AAA40u);    // cIDBase_move(layout)
+        constexpr uint32_t kSePlay = guestAddress(0x2CB8A0u);    // (0x5FEE00, 0, id, -1, -1, 0, 0): the menus' sound calls
+        constexpr uint32_t kSeManager = guestAddress(0x5FEE00u);
         constexpr uint16_t kSeOk = 0x15Eu, kSeMove = 0x15Fu, kSeBack = 0x161u, kSeTick = 0x164u;
         constexpr uint32_t kCommand = game::GameWork::address(game::GameWork::kTrg);
         constexpr uint32_t kCommandRepeat = game::GameWork::address(game::GameWork::kRep);
@@ -182,9 +185,9 @@ namespace kamite::options_screen
             int rowCount;
         };
         const Kind kKinds[2] = {
-            {"pause", "idsubscroption_us.idd", 0x166638u, 0x166730u, 0x166780u, 0x166BB8u, 0x166B60u, 0xE0u, 24, 15,
+            {"pause", "idsubscroption_us.idd", guestAddress(0x166638u), guestAddress(0x166730u), guestAddress(0x166780u), guestAddress(0x166BB8u), guestAddress(0x166B60u), 0xE0u, 24, 15,
              kPauseText.data(), kPauseActions.data(), static_cast<int>(kPauseText.size())},
-            {"title", "idsubscroptiont_us.idd", 0x1673D0u, 0x1674C8u, 0x167518u, 0x167908u, 0x1678B8u, 0xC0u, 16, 13,
+            {"title", "idsubscroptiont_us.idd", guestAddress(0x1673D0u), guestAddress(0x1674C8u), guestAddress(0x167518u), guestAddress(0x167908u), guestAddress(0x1678B8u), 0xC0u, 16, 13,
              kTitleText.data(), kTitleActions.data(), static_cast<int>(kTitleText.size())},
         };
         enum
@@ -274,9 +277,9 @@ namespace kamite::options_screen
         // entry: plays without an owner, like the title's narration) and put back 2 s later. pl00.afs lines 0..13 are the
         // positive ones in pairs (Wow, Real!, Nice, I love it, Awesome, Cool, Well how?, Great); 14 is "Shit!".
         constexpr uint16_t kSeSpank = 0xF6u, kSePickupLine = 0xF8u;
-        constexpr uint32_t kSeCallObj = 0x2CBA48u, kSeStop = 0x2CBBA0u; // cSnd_SeCall(snd, bank, id, obj, 0..), cSnd_SeStop
+        constexpr uint32_t kSeCallObj = guestAddress(0x2CBA48u), kSeStop = guestAddress(0x2CBBA0u); // cSnd_SeCall(snd, bank, id, obj, 0..), cSnd_SeStop
         constexpr uint32_t kPlayer = game::GameWork::address(game::GameWork::kPlayerObj); // Gene (0 on the title screen)
-        constexpr uint32_t kSdeBanks = 0x76DF10u, kGeneBank = 3u, kPickupRecord = 48u; // style_presets.cpp has the layout
+        constexpr uint32_t kSdeBanks = guestAddress(0x76DF10u), kGeneBank = 3u, kPickupRecord = 48u; // style_presets.cpp has the layout
         constexpr uint16_t kPickupOwnLine = 14u, kPositiveLines = 14u;
         constexpr int64_t kRecordBackMs = 2000;
         int64_t nowMsSteady()
@@ -390,12 +393,32 @@ namespace kamite::options_screen
             std::atomic<uint32_t> stagedGeneration{0u};
             bool warned = false;
         };
-        Wall g_wall[2];
+        constexpr std::array<const char *, 7> kWallLocales{"", "us", "us", "fr", "ge", "it", "sp"};
+        Wall g_walls[kPalBuild ? kWallLocales.size() : 1u][2];
+        size_t g_wallLocale = 0u;
         std::atomic<uint32_t> g_wallGeneration{0u}; // a newer prepare (the aspect ratio changed again) wins
         std::mutex g_prepareMutex;                  // one prepare at a time
         fs::path g_exeDir;
 
         bool wallSwapAllowed(); // not while a change's fade is going to black (the screen stays as it is)
+
+        size_t wallLocale()
+        {
+            if constexpr (!kPalBuild)
+                return 0u;
+            const uint32_t language = rd32(game::GameWork::address(game::GameWork::kLanguage));
+            return language == 2u || language >= kWallLocales.size() ? 1u : language;
+        }
+
+        std::string wallFile(int kind, size_t locale)
+        {
+            if constexpr (!kPalBuild)
+                return kKinds[kind].file;
+            std::string name = kind == 0 ? "idsubscroption" : "idsubscroptiont";
+            if (const char *suffix = kWallLocales[locale]; *suffix)
+                return std::string("id/local/") + suffix + "/" + name + "_" + suffix + ".idd";
+            return "id/" + name + ".idd";
+        }
 
         bool sampleMatches(const uint8_t *ram, const std::vector<uint8_t> &payload)
         {
@@ -408,7 +431,7 @@ namespace kamite::options_screen
         // Game thread: the stand-in into the loaded file (the game uploads the texture from there every frame).
         void patchWall(int kind, uint32_t self)
         {
-            Wall &w = g_wall[kind];
+            Wall &w = g_walls[wallLocale()][kind];
             if (!w.ready.load(std::memory_order_acquire))
                 return;
             std::lock_guard<std::mutex> lock(w.lock);
@@ -501,16 +524,17 @@ namespace kamite::options_screen
             return image;
         }
 
-        void prepareKind(int kind, const ::Image &standIn, const ::Image &full, const fs::path &cacheDir, std::vector<std::string> &keep,
+        void prepareKind(int kind, size_t locale, const ::Image &standIn, const ::Image &full, const fs::path &cacheDir, std::vector<std::string> &keep,
                          uint32_t generation, bool live)
         {
             const Kind &k = kKinds[kind];
-            const auto found = disc_files::find(k.file);
+            const std::string pathOnDisc = wallFile(kind, locale);
+            const auto found = disc_files::find(pathOnDisc);
             std::vector<uint8_t> file;
             uint32_t header = 0;
             if (!found || !disc_files::read(*found, file) || !findTexture(file, header))
             {
-                KM_WARN(Game, "options screen: " << k.file << " not readable; the " << k.name << " screen keeps the game's backdrop");
+                KM_WARN(Game, "options screen: " << pathOnDisc << " not readable; the " << k.name << " screen keeps the game's backdrop");
                 return;
             }
             const uint8_t *payload = file.data() + header + 0xE0u;
@@ -554,7 +578,7 @@ namespace kamite::options_screen
                 const uint8_t *p = px + static_cast<size_t>(i) * 4u;
                 ours[static_cast<size_t>(i)] = nearest[static_cast<size_t>(((p[0] >> 3) << 10) | ((p[1] >> 3) << 5) | (p[2] >> 3))];
             }
-            Wall &w = g_wall[kind];
+            Wall &w = g_walls[locale][kind];
             std::vector<uint8_t> packed(kPayloadBytes, 0u);
             hd_textures::pack8(ours.data(), kTexW, kTexH, kCtW, kCtH, packed.data());
             const std::string originalName = hd_textures::name8(payload, kCtW, kCtH, clut, kTexW, kTexH);
@@ -639,9 +663,8 @@ namespace kamite::options_screen
 
         // live: the aspect ratio changed while playing (generation > 0). The cache keeps every shape until the next
         // start: the GS has the earlier shapes' images on its list and loads them by path (a removed one crashed it).
-        void prepare(fs::path exeDir, float aspect, uint32_t generation, int first)
+        void prepare(fs::path exeDir, float aspect, uint32_t generation, int first, size_t locale, bool live)
         {
-            const bool live = generation != 0u;
             std::lock_guard<std::mutex> one(g_prepareMutex);
             if (generation != g_wallGeneration.load(std::memory_order_relaxed))
                 return; // a newer shape is waiting
@@ -676,11 +699,11 @@ namespace kamite::options_screen
             fs::create_directories(cacheDir, ec);
             std::vector<std::string> keep;
             for (const int kind : {first, 1 - first}) // the screen that is up first (the fade waits for it)
-                prepareKind(kind, standIn, wall, cacheDir, keep, generation, live);
+                prepareKind(kind, locale, standIn, wall, cacheDir, keep, generation, live);
             UnloadImage(standIn);
             UnloadImage(wall);
             // Images of other aspect ratios or walls go (at start only, before the GS has any of them).
-            if (!live)
+            if (!kPalBuild && !live)
                 for (const auto &entry : fs::directory_iterator(cacheDir, ec))
                     if (entry.is_regular_file(ec) && std::find(keep.begin(), keep.end(), entry.path().filename().string()) == keep.end())
                         fs::remove(entry.path(), ec);
@@ -785,12 +808,12 @@ namespace kamite::options_screen
 
         // The game's own options, GHR.ini their one store (K): written into the game every frame they differ
         // (onFrame), so a loaded save's own values never stick.
-        constexpr uint32_t kCoreSavePtr = 0x569B70u;   // cCoreSave *
+        constexpr uint32_t kCoreSavePtr = guestAddress(0x569B70u);   // cCoreSave *
         constexpr uint32_t kSaveStateBits = 0xBBAu;    // u16; bit 0 = the enemy life gauge hidden (cCoreSave_*StateBit0)
         constexpr uint32_t kSaveSoundMode = 0x170u;    // the saved sound mode (func_001F9E68 applies it after a load)
-        constexpr uint32_t kSoundMode = 0x76A7A4u;     // the sound mode now (func_003756F0 reads it)
-        constexpr uint32_t kSetSoundMode = 0x375700u;  // func_00375700(mode): 0 mono, 1 stereo, 2 Dolby Pro Logic II
-        constexpr uint32_t kVibration = 0x5E85F8u;     // u8, 1 = on (the game's Restore Defaults, func_001672F0)
+        constexpr uint32_t kSoundMode = guestAddress(0x76A7A4u);     // the sound mode now (func_003756F0 reads it)
+        constexpr uint32_t kSetSoundMode = guestAddress(0x375700u);  // func_00375700(mode): 0 mono, 1 stereo, 2 Dolby Pro Logic II
+        constexpr uint32_t kVibration = guestAddress(0x5E85F8u);     // u8, 1 = on (the game's Restore Defaults, func_001672F0)
         std::atomic<bool> g_lifeGauge{true}, g_vibration{true};
         std::atomic<int> g_soundModeWanted{1};
         std::atomic<bool> g_reapplyVolumes{false};
@@ -876,12 +899,23 @@ namespace kamite::options_screen
         // layout, a plain window's shape, and the wall made again in the new shape (a thread; the old one stays up
         // until it is ready).
         // The wall in a new shape (a thread); its generation.
-        uint32_t startWallPrepare(float aspect)
+        uint32_t startWallPrepare(float aspect, int first, bool live)
         {
             const uint32_t generation = g_wallGeneration.fetch_add(1u) + 1u;
             if (!g_exeDir.empty())
-                std::thread(prepare, g_exeDir, std::clamp(aspect, 1.0f, 4.0f), generation, g_visibleKind).detach();
+                std::thread(prepare, g_exeDir, std::clamp(aspect, 1.0f, 4.0f), generation, first, g_wallLocale, live).detach();
             return generation;
+        }
+
+        void refreshWallLocale()
+        {
+            if (!rd32(game::GameWork::address(game::GameWork::kLangData)))
+                return;
+            const size_t locale = wallLocale();
+            if (locale == g_wallLocale)
+                return;
+            g_wallLocale = locale;
+            startWallPrepare(g_aspect, 1, false);
         }
 
         bool g_wallStarted = false; // a change's fade already started the new wall (while going to black)
@@ -892,7 +926,7 @@ namespace kamite::options_screen
             g_aspect = std::clamp(aspectRatio(), 1.0f, 4.0f);
             ps2_host_display::requestWindowShape();
             if (!g_wallStarted)
-                startWallPrepare(g_aspect);
+                startWallPrepare(g_aspect, g_visibleKind, true);
             g_wallStarted = false;
         }
 
@@ -1194,7 +1228,7 @@ namespace kamite::options_screen
             if (newAspect)
             {
                 g_fade.aspect = true;
-                g_fade.generation = startWallPrepare(parseAspectSetting(newAspect));
+                g_fade.generation = startWallPrepare(parseAspectSetting(newAspect), g_visibleKind, true);
                 g_wallStarted = true;
             }
         }
@@ -1278,7 +1312,7 @@ namespace kamite::options_screen
                 if (g_fade.aspect)
                 {
                     // The screen's new wall swapped in (patchWall, now that it may), and a moment for its full image.
-                    if (g_fade.readyMs == 0 && g_wall[kind].published.load(std::memory_order_acquire) >= g_fade.generation)
+                    if (g_fade.readyMs == 0 && g_walls[wallLocale()][kind].published.load(std::memory_order_acquire) >= g_fade.generation)
                         g_fade.readyMs = now;
                     ready = (g_fade.readyMs != 0 && now - g_fade.readyMs >= 250) || now - g_fade.stepMs >= 4000;
                 }
@@ -2494,14 +2528,14 @@ namespace kamite::options_screen
         // entry 4 "Return to game"). Ours: message 0x2004 pointed at "Quit game", and while asking, the entries given
         // message 0x3043 (a free "<7d>" placeholder of bank 3; style_presets.cpp) pointed at the question. The texts
         // sit in guest scratch below the ELF at 0xFFD20 / 0xFFD40 (tutorial_text.cpp keeps the map).
-        constexpr uint32_t kPauseOpen = 0x00164F30u, kPauseClose = 0x001655D8u, kPauseUpdate = 0x00165638u,
-                           kPauseMove = 0x00165EB8u, kPauseDraw = 0x00165E88u;
+        constexpr uint32_t kPauseOpen = guestAddress(0x00164F30u), kPauseClose = guestAddress(0x001655D8u), kPauseUpdate = guestAddress(0x00165638u),
+                           kPauseMove = guestAddress(0x00165EB8u), kPauseDraw = guestAddress(0x00165E88u);
         constexpr uint32_t kPauseCursor = 0x5Au, kPauseOkLock = 0x2A2u, kPauseHelpA = 0xC0u, kPauseHelpB = 0xC4u,
                            kTextMessage = 0x90u;
         constexpr int kPauseExitRow = 4;
         constexpr uint16_t kQuitMessage = 0x2004u, kChickenMessage = 0x3043u;
         constexpr uint32_t kQuitText = 0x000FFD20u, kChickenText = 0x000FFD40u; // 0x20 / 0x80 bytes
-        constexpr uint32_t kMessageManager = 0x003C23A4u; // cMessage: 16 bank pointers; id >> 12 picks the bank
+        constexpr uint32_t kMessageManager = guestAddress(0x003C23A4u); // cMessage: 16 bank pointers; id >> 12 picks the bank
         GuestFunction g_pauseOriginal[5] = {};
         bool g_pauseArmed = false;
         bool g_pauseMoved = false; // its move ran since the last draw (it is the screen up)
@@ -2731,7 +2765,13 @@ namespace kamite::options_screen
         preparePresetPhotos(exeDir); // the disc's photos once into cache/presets (milliseconds; before the game runs)
         ps2_host_display::setModeListener(&onWindowMode);
         ps2_host_display::setFpsCounterListener([](bool on) { g_fpsCounterKey.store(on ? 1 : 0, std::memory_order_relaxed); });
-        std::thread(prepare, exeDir, g_aspect, g_wallGeneration.load(), 0).detach();
+        if constexpr (!kPalBuild)
+            std::thread(prepare, exeDir, g_aspect, g_wallGeneration.load(), 0, 0, false).detach();
+        else
+        {
+            g_wallLocale = kWallLocales.size();
+            ps2x::pnach::addFrameHook(&refreshWallLocale);
+        }
         KM_INFO(Game, "options screen: the title and pause Options open the God Hand: Rearmed screen (aspect " << g_aspect << ")");
     }
 

@@ -1,5 +1,6 @@
 // Native EE functions: the registry and their installation (native.h); the shadow harness is shadow.cpp.
 
+#include "kamite/guest_address.h"
 #include "kamite/native/native.h"
 #include "kamite/native/shadow.h"
 #include "kamite/native/chain_digest.h"
@@ -147,7 +148,7 @@ namespace kamite::native
     {
         // Natives that run under the features' hooks at their address (rung 4 M4, K's round 1: the pose under
         // frame_patches', game_options' and style_pose's wrappers): the slot keeps FunctionHooks' trampoline from boot.
-        constexpr uint32_t kUnderHooks[] = {0x158328u};
+        constexpr uint32_t kUnderHooks[] = {guestAddress(0x158328u)};
         template <size_t I>
         void underHooksEntry(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {

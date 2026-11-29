@@ -14,6 +14,7 @@ game/*
 *.sfd
 *.ps2
 SLUS_*
+SLES_*
 # Everything recompiled from the game (translated game code) and build output
 generated/
 generated_modules/

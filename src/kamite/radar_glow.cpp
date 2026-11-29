@@ -9,6 +9,7 @@
 // with the glow painted over the floor's outer band (the disc measured on that image). PS2-resolution route: the eight
 // least-used opaque CLUT entries (one to three texels each, inside the orange and tan blips, which move to their
 // nearest other colours) become a ramp from the floor's colour to the glow's, and the band is painted with it.
+#include "kamite/language_assets.h"
 #include "kamite/radar_glow.h"
 
 #include "kamite/disc_files.h"
@@ -33,7 +34,8 @@ namespace kamite::radar_glow
     namespace
     {
         constexpr uint32_t kCorePointer = game::GameWork::address(game::GameWork::kLangData); // GameWork.langData (core_usa.bin)
-        constexpr uint32_t kData = 0x11C830u, kClut = 0x124930u; // from the core block's base
+        constexpr uint32_t kData = language_assets::kUsCore.radar, kClutOffset = 0x8100u;
+        constexpr uint32_t kClut = kData + kClutOffset;
         constexpr int kWidth = 128, kHeight = 256;
         constexpr size_t kPayloadBytes = static_cast<size_t>(kWidth) * kHeight, kClutBytes = 1024u;
         constexpr const char *kDataSha = "16626ddaf1f7eb68", *kClutSha = "17387e96aadc1529"; // the US disc's
@@ -365,9 +367,10 @@ namespace kamite::radar_glow
             static uint32_t vblanks = 0u;
             ++vblanks;
             const uint32_t core = rd32(kCorePointer);
-            if (core < 0x100000u || core > PS2_RDRAM_SIZE - kClut - kClutBytes || (core & 0xFu) != 0u)
+            const uint32_t radar = language_assets::core(rd32(game::GameWork::address(game::GameWork::kLanguage))).radar;
+            if (core < 0x100000u || core > PS2_RDRAM_SIZE - radar - kClutOffset - kClutBytes || (core & 0xFu) != 0u)
                 return;
-            uint8_t *data = g_ram + core + kData, *clut = g_ram + core + kClut;
+            uint8_t *data = g_ram + core + radar, *clut = data + kClutOffset;
             if (!g_captured)
             {
                 if (vblanks % 60u != 0u)
@@ -381,7 +384,7 @@ namespace kamite::radar_glow
                     if (!g_warned)
                     {
                         g_warned = true;
-                        KM_WARN(Game, "radar glow: the radar texture in the core block is not the US disc's (yet); no glow");
+                        KM_WARN(Game, "radar glow: the radar texture in the core block does not match the disc; glow skipped");
                     }
                     return;
                 }

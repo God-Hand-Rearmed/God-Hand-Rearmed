@@ -24,7 +24,8 @@ namespace kamite
         bool cnfBootsGame(const std::vector<uint8_t> &cnf)
         {
             const std::string text(cnf.begin(), cnf.end());
-            return text.find("BOOT2") != std::string::npos && text.find(kSystemCnfBoot) != std::string::npos;
+            return text.find("BOOT2") != std::string::npos &&
+                   text.find(std::string("cdrom0:\\") + kBootElfPath + ";1") != std::string::npos;
         }
 
         // The serial SYSTEM.CNF boots ("BOOT2 = cdrom0:\SLES_544.90;1" -> "SLES-54490"), "" if none.
@@ -53,6 +54,7 @@ namespace kamite
                 const char *serial, *what;
             };
             static constexpr Release kReleases[] = {
+                {"SLUS-21503", "the USA release of God Hand"},
                 {"SLES-54490", "the European (PAL) release of God Hand"},
                 {"SLPM-66550", "the Japanese release of God Hand"},
                 {"SLPM-74241", "the Japanese \"PlayStation 2 the Best\" release of God Hand"},
@@ -62,10 +64,10 @@ namespace kamite
             for (const Release &release : kReleases)
                 if (serial == release.serial)
                     what = std::string(release.what) + " (" + serial + ")";
-            return "This is " + what + ". " + kWindowTitle + " needs the USA release (" + kSerial + ").";
+            return "This is " + what + ". This build of " + kWindowTitle + " needs " + kGameTitle + " (" + kDiscEdition + ").";
         }
 
-        // Any ISO whose SYSTEM.CNF boots cdrom0:\SLUS_215.03;1 counts here; the boot ELF hash is checked afterwards.
+        // Discovery uses SYSTEM.CNF. Verification checks the boot ELF hash afterwards.
         bool bootsGame(const std::filesystem::path &path)
         {
             // PS2CdImage is a singleton; verifyDiscAndPrepare reopens the chosen image afterwards.
@@ -88,8 +90,8 @@ namespace kamite
                     if (file.required)
                     {
                         error = std::string("The disc image has no ") + file.path + " (" + file.what +
-                                "): it may be incomplete or damaged. Make a new copy of your " + kGameTitle + " disc (USA, " +
-                                kSerial + ").";
+                                "): it may be incomplete or damaged. Make a new copy of your " + kGameTitle + " disc (" +
+                                kDiscEdition + ").";
                         return false;
                     }
                     KM_WARN(Boot, file.path << " (" << file.what << ") not found on the disc");
@@ -148,7 +150,7 @@ namespace kamite
         if (!readWholeFile(image, "SYSTEM.CNF", systemCnf))
         {
             result.error = std::string("This isn't a PlayStation 2 game disc (it has no SYSTEM.CNF). ") + kWindowTitle +
-                           " needs " + kGameTitle + " (USA, " + kSerial + ").";
+                           " needs " + kGameTitle + " (" + kDiscEdition + ").";
             return result;
         }
         if (!cnfBootsGame(systemCnf))
@@ -168,9 +170,8 @@ namespace kamite
         const std::string bootHash = Sha256::hex(bootElf.data(), bootElf.size());
         if (bootHash != kBootElfSha256)
         {
-            // The USA serial with other game code: a patched copy, a prototype or a review disc.
-            result.error = std::string("This copy's game code differs from the retail USA release (a patched, prototype or "
-                                       "review copy?). ") + kWindowTitle + " needs the retail USA disc (" + kSerial + ").";
+            result.error = std::string("This copy's game code differs from the retail release. This build of ") +
+                           kWindowTitle + " needs the retail disc (" + kDiscEdition + ").";
             KM_ERROR(Boot, kBootElfPath << " sha256 " << bootHash << "; the recompiled code was built from " << kSerial << " "
                                         << kBootElfSha256);
             return result;

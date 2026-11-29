@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import struct
 
+from snr2elf import read_elf
 from snr2fmt import HDR_RELOCATED, Module, u32
 
 M32 = 0xFFFFFFFF
@@ -49,10 +50,15 @@ class Registry:
         return None
 
     @staticmethod
-    def from_boot_elf(elf: bytes, sndata_va=0x40A400):
+    def from_boot_elf(elf: bytes):
         """Module #0 = the boot ELF's own .sndata SNR2 header. Its registered set is reproduced with the same rules
         func_003944E8 / func_003945C0 apply (types 2/4 register unless an earlier strong one exists, type 3 unless any
         registered one exists). The RAM dump of 2026-10-17 has flag=1 on all 1,064 type 2/3/4 entries."""
+        sections = read_elf(elf)["sections"]
+        sndata = next((section for section in sections if section["name"] == ".sndata"), None)
+        if sndata is None:
+            raise ValueError("no .sndata section in the boot ELF")
+        sndata_va = sndata["addr"]
         segs = _elf_load_segments(elf)
 
         def rd(va, n):

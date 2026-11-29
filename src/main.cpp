@@ -1,4 +1,4 @@
-// The game (USA, SLUS-21503) native port: the game layer's entry point (DRAFT, not compiled yet).
+// God Hand: Rearmed entry point.
 // Adapted from the Urban Reign port's src/main.cpp (forks/urban-reign-recomp @2fa53c4). Kept: the generic start-up
 // (CPU check, crash reporter, settings file -> environment, disc check, runtime set-up, function hooks, HLE bindings,
 // diagnostics). Removed: everything Urban Reign-specific (KAMITE_PORT_NOTES.md lists each part with its line numbers).
@@ -143,7 +143,7 @@ namespace
     constexpr int kExitOk = 0;              // the runtime returned by itself (window closed, game thread ended)
     constexpr int kExitInitFailed = 1;      // runtime/ELF initialisation failed or a fatal exception
     constexpr int kExitNoDisc = 2;          // no disc image found
-    constexpr int kExitBadDisc = 3;         // not the USA disc (SLUS-21503), or the boot ELF hash differs
+    constexpr int kExitBadDisc = 3;         // the disc region or boot ELF hash differs from this build
     constexpr int kExitCpu = 4;             // the CPU lacks SSE4.1 (or AVX2 for an AVX2 build)
     constexpr int kExitMissingFunction = 5; // stopped on a call to a guest address with no recompiled function (policy Stop)
     constexpr int kExitCrash = 6;           // unhandled exception, std::terminate or abort (see the [crash] lines)
@@ -833,7 +833,7 @@ namespace
     // --prepare (RecompLauncher's setup step, recomplauncher.json "prepare"): no window, nothing else started. GHR.ini
     // has been written if it was missing (as --write-settings); the disc image is checked as at boot and its boot ELF
     // written to game_data, so a wrong image is reported on the setup screen instead of at Play. Progress goes to
-    // stdout as "progress <0..1> <text>" lines. Exit 0, 2 (no image) or 3 (not the USA disc). Without --prepare nothing
+    // stdout as "progress <0..1> <text>" lines. Exit 0, 2 (no image) or 3 (wrong disc). Without --prepare nothing
     // here runs.
     int prepareOnly(const fs::path &exeDir, fs::path iso)
     {
@@ -849,7 +849,7 @@ namespace
         if (iso.empty())
         {
             line(std::string("error: no disc image given. Pass --iso <path> to your ") + kamite::kGameTitle + " (" +
-                 kamite::kSerial + ") disc image.");
+                 kamite::kDiscEdition + ") disc image.");
             return kExitNoDisc;
         }
         line("progress 0.3 Checking your disc");
@@ -1077,11 +1077,11 @@ int main(int argc, char *argv[])
             if (!launcherAllowed)
             {
                 KM_ERROR(Boot, "no disc image found. Pass --iso <path> (or [Game] Iso=) to your own " << kamite::kGameTitle
-                                                                                                     << " (" << kamite::kSerial << ") disc image.");
+                                                                                                     << " (" << kamite::kDiscEdition << ") disc image.");
                 printUsage();
                 return kExitNoDisc;
             }
-            if (!showLauncher("Choose your disc image (USA, SLUS-21503)."))
+            if (!showLauncher(std::string("Choose your disc image (") + kamite::kDiscEdition + ")."))
                 return kExitOk;
             continue;
         }
@@ -1101,10 +1101,13 @@ int main(int argc, char *argv[])
     paths.elfDirectory = cacheDir;
     paths.hostRoot = cacheDir;
     paths.cdRoot = cacheDir;
-    paths.mcRoot = exeDir / "memcards" / "mc0";
+    fs::path memoryCards = exeDir / "memcards";
     // KAMITE_MC_DIR=<folder>: memory cards from another folder (test drivers use a copy).
     if (const char *mcDir = std::getenv("KAMITE_MC_DIR"); mcDir && *mcDir)
-        paths.mcRoot = fs::path(mcDir) / "mc0";
+        memoryCards = fs::path(mcDir);
+    if constexpr (kamite::kPalBuild)
+        memoryCards /= "pal";
+    paths.mcRoot = memoryCards / "mc0";
     setDefaultEnv("PS2X_GS_SHADER_CACHE_DIR", (cacheDir / "gs_shaders").string());
     paths.cdImage = fs::absolute(iso);
     // Disc image prefetch (2026-10-18): the game's disc reads are synchronous here (sceCdRead on the EE thread), so a
@@ -1134,7 +1137,8 @@ int main(int argc, char *argv[])
     fs::create_directories(paths.mcRoot, error);
     // KAMITE_QUICK_STATE=<file>: the F5/F9 save-state slot (default states/quick.state).
     const char *quickState = std::getenv("KAMITE_QUICK_STATE");
-    ps2x::savestate::setQuickSlotPath(quickState && *quickState ? fs::path(quickState) : exeDir / "states" / "quick.state");
+    ps2x::savestate::setQuickSlotPath(quickState && *quickState ? fs::path(quickState) :
+                                    exeDir / "states" / (kamite::kPalBuild ? "quick-pal.state" : "quick.state"));
 
     // Runtime defaults both the SotC and the Urban Reign ports ship with (each still overridable: PS2X_GS_THREAD,
     // PS2X_GS_GPU, PS2X_GS_ASYNC_PRESENT, PS2X_EE_HOST_PACING, PS2X_MTVU). Urban's game-tuned values (EE loop cycles,
@@ -1219,10 +1223,10 @@ int main(int argc, char *argv[])
         if (patchLines + kamite::mods::prepare(exeDir) != 0u)
             ps2x::pnach::applyOnce(runtime.memory().getRDRAM());
         PS2Runtime::setIoPaths(paths);
-        kamite::mods::installFiles(); // the mods' game files (before the characters: the Character row's pick wins its files)
-        kamite::characters::install(exeDir); // [Mods] Character: a replacement model for Gene
-        kamite::hd_textures::install(exeDir); // the texture pack's names, and the port's own full-resolution images
-        kamite::builtin_characters::install(exeDir); // Xavier: built from the disc into cache/characters when stale
+        kamite::mods::installFiles(); // the Character row's pick wins over installed mods' files
+        kamite::characters::install(exeDir);
+        kamite::hd_textures::install(exeDir);
+        kamite::builtin_characters::install(exeDir);
 
         runtime.setMissingFunctionPolicy(missingFunctionPolicy());
         KM_INFO(Boot, "missing-function policy: " << (std::getenv("KAMITE_MISSING_FUNCTION") ? std::getenv("KAMITE_MISSING_FUNCTION") : "stop")
@@ -1233,12 +1237,12 @@ int main(int argc, char *argv[])
             applyEeFloatingPointMode(); // on the game thread
             KM_INFO(Ee, "EE FPU host mode: round toward zero, denormals flushed");
         });
-        kamite::native::reserveUnderHooks(runtime); // the pose's natives and observers under its wrappers (before any hook)
-        kamite::installHleBindings(runtime); // port_prep/hle-bindings owns the game's table
-        kamite::file_layer::install(runtime); // replaced game files (characters::install's) served at the read
+        kamite::native::reserveUnderHooks(runtime); // pose natives and observers under their wrappers
+        kamite::installHleBindings(runtime);
+        kamite::file_layer::install(runtime); // replaced game files served at the read
 #if KAMITE_HAS_VU1_PROGRAMS
         registerGeneratedVu1Programs();
-        kamite::render::registerNativeVu1Programs(); // native programs first where they match (PS2X_VU1_NATIVE=0: off)
+        kamite::render::registerNativeVu1Programs();
 #endif
         kamite::installDllLoadLogger(runtime); // observe only: [DLL] lines + KAMITE_DLL_LOG CSV
         kamite::installHiresFlipCopy(runtime); // PS2X_GS_SCALE > 1 only: flip copy without the flicker filter
@@ -1288,7 +1292,7 @@ int main(int argc, char *argv[])
         });
         kamite::calltrace::installFromEnvironment(runtime);
         kamite::pcsampler::installFromEnvironment(runtime);
-        kamite::native::installFromEnvironment(runtime); // native EE functions + dev replays' shadow checks: wraps the slots as they are
+        kamite::native::installFromEnvironment(runtime); // native EE functions and dev replays' shadow checks
         kamite::FunctionHooks::instance().logBindings();
         kamite::callprofile::installFromEnvironment(runtime); // last: wraps whatever the slots hold now
 

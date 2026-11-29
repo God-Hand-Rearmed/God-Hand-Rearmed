@@ -21,6 +21,7 @@
 // and played at 60 holds each sample for two game frames, so every input lasts as long as it did; one made at 60 and
 // played at 30 merges each pair of samples (a button pressed in either counts, the sticks take the later), so no tap
 // is lost.
+#include "kamite/guest_address.h"
 #include "kamite/test_mode.h"
 #include "kamite/paths.h"
 #include "kamite/widescreen.h"
@@ -97,9 +98,9 @@ namespace kamite::test_mode
             for (size_t i = 0; i < state.pressure.size() && i < 12u; ++i)
                 state.pressure[i] = status[8 + i];
         }
-        constexpr uint32_t kEnemyList = 0x5864F0u + 0x500u;   // cEmManage: the first used slot (debug_tools.cpp)
-        constexpr uint32_t kCollisionManager = 0x5E8040u;     // D_005E8040 (hitbox_overlay.cpp has the layout)
-        constexpr uint32_t kHitStop = 0x574380u + 0xACD0u;    // the damage manager's hit stop word (fps60-notes 4b)
+        constexpr uint32_t kEnemyList = guestAddress(0x5864F0u) + 0x500u;   // cEmManage: the first used slot (debug_tools.cpp)
+        constexpr uint32_t kCollisionManager = guestAddress(0x5E8040u);     // D_005E8040 (hitbox_overlay.cpp has the layout)
+        constexpr uint32_t kHitStop = guestAddress(0x574380u) + 0xACD0u;    // the damage manager's hit stop word (fps60-notes 4b)
         constexpr uint32_t kObjHpMax = 0x548u, kObjHp = 0x54Au, kObjGuard = 0x54Cu, kObjSpeedRate = 0x5A8u;
         constexpr uint32_t kObjFlags = 0x250u, kObjKind = 0x2FEu, kObjSeq = 0x3ACu, kObjMotionFrame = 0x41Cu,
                            kObjMotion = 0x428u, kObjMotionLeft = 0x438u;
@@ -806,7 +807,7 @@ namespace kamite::test_mode
         // twister (func_0030AC40 rolls irand and frand once a game frame and drops them: 0x30B010 / 0x30B018).
         bool keptRoll(uint32_t site)
         {
-            return !(site >= 0x104010u && site < 0x106218u) && !(site >= 0x30AC40u && site < 0x30B090u);
+            return !(site >= guestAddress(0x104010u) && site < guestAddress(0x106218u)) && !(site >= guestAddress(0x30AC40u) && site < guestAddress(0x30B090u));
         }
 
         std::string formatRolls(const RollTrack &track)
@@ -945,7 +946,7 @@ namespace kamite::test_mode
             };
             copy(4u, rd32(rdram, GameWork::address(GameWork::kPlayerObj)), kRamGene);
             copy(4u + kRamGene, GameWork::kAddress, kRamGameWork);
-            copy(4u + kRamGene + kRamGameWork, rd32(rdram, 0x569B70u), kRamSave);
+            copy(4u + kRamGene + kRamGameWork, rd32(rdram, guestAddress(0x569B70u)), kRamSave);
             std::fwrite(buffer.data(), 1u, buffer.size(), out);
         }
 

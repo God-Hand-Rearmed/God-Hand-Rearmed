@@ -1,4 +1,5 @@
 // The extension heap (see xram_heap.h).
+#include "kamite/guest_address.h"
 #include "kamite/xram_heap.h"
 #include "kamite/function_hooks.h"
 #include "kamite/log.h"
@@ -19,7 +20,7 @@ namespace kamite::xram_heap
         constexpr uint32_t kRoot = PS2_XRAM_BASE + 0x40u;
         constexpr uint32_t kSize = PS2_XRAM_SIZE - 0x40u;
         constexpr uint32_t kHeader = 0x20u;
-        constexpr uint32_t kHeapReset = 0x002A94F0u; // func_002A94F0(a0 cHeap *): empties the heap
+        constexpr uint32_t kHeapReset = guestAddress(0x002A94F0u); // func_002A94F0(a0 cHeap *): empties the heap
         bool g_installed = false;
 
         uint32_t r32(const uint8_t *rdram, uint32_t a)

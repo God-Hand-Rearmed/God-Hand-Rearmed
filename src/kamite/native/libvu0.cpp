@@ -7,6 +7,7 @@
 // bookkeeping: same loads, same ops in the same order (libvu0_core.h), same stores, same registers left behind (the
 // VU0 temporaries vf4-vf9 and ACC, the argument registers it steps, a3 as its loop counter), the same checkpoints.
 
+#include "kamite/guest_address.h"
 #include "kamite/native/native.h"
 #include "kamite/native/libvu0_core.h"
 #include "kamite/native/ee_ctx.h"
@@ -46,7 +47,7 @@ namespace kamite::native::libvu0
         // ---- sceVu0MulMatrix 0x30A2E0 (a0 = out, a1 = A, a2 = B): out = B x A (row vectors) -----------------
         // vf4-vf7 = A's rows; per row: vf8 = B row k, ACC / vf9 = mulRow, out row k = vf9, a3 / a2 / a0 stepped, a
         // backward branch (checkpoint, resume entry 0x30A2F4) after rows 0-2.
-        constexpr uint32_t kMulMatrix = 0x30A2E0u, kMulMatrixLoop = 0x30A2F4u;
+        constexpr uint32_t kMulMatrix = guestAddress(0x30A2E0u), kMulMatrixLoop = guestAddress(0x30A2F4u);
 
         struct MulMatrixArgs
         {
@@ -124,7 +125,7 @@ namespace kamite::native::libvu0
         }
 
         // ---- sceVu0ApplyMatrix 0x30A2B0 (a0 = out vector, a1 = matrix, a2 = vector) --------------------------------
-        constexpr uint32_t kApplyMatrix = 0x30A2B0u;
+        constexpr uint32_t kApplyMatrix = guestAddress(0x30A2B0u);
 
         // Its checks from the argument values (a caller running it inline predicts them); offsets out. Touches the
         // three through env.at (a caller's recorded footprint).
@@ -179,7 +180,7 @@ namespace kamite::native::libvu0
         // word the angle's bits), ra kept in a2 and the call to ecossin (a guest call: 8 cycles, may come due with
         // ctx->pc = 0x30A5D0), then the rotation rows vf6-vf9 and out = matrix x rotation row by row (a1 stepped, the
         // backward-branch checkpoints as MulMatrix's).
-        constexpr uint32_t kEcossin = 0x30A5D0u, kCoefficients = 0x3C3C90u;
+        constexpr uint32_t kEcossin = guestAddress(0x30A5D0u), kCoefficients = guestAddress(0x3C3C90u);
         constexpr uint32_t kPiOver2 = 0x3FC90FDBu;
 
         void setGprLow64(R5900Context *ctx, int reg, uint64_t value) { std::memcpy(&ctx->r[reg], &value, sizeof(value)); }
@@ -231,8 +232,8 @@ namespace kamite::native::libvu0
         {
             uint32_t entry, back, loop; // the function, the return from ecossin, the loop head (resume entries)
         };
-        constexpr RotEntry kRot[3] = {{0x30A700u, 0x30A74Cu, 0x30A780u}, {0x30A7B8u, 0x30A804u, 0x30A838u},
-                                      {0x30A650u, 0x30A69Cu, 0x30A6CCu}};
+        constexpr RotEntry kRot[3] = {{guestAddress(0x30A700u), guestAddress(0x30A74Cu), guestAddress(0x30A780u)}, {guestAddress(0x30A7B8u), guestAddress(0x30A804u), guestAddress(0x30A838u)},
+                                      {guestAddress(0x30A650u), guestAddress(0x30A69Cu), guestAddress(0x30A6CCu)}};
 
         template <int Axis, class Env>
         bool rotMatrix(Env &env, R5900Context *ctx)
@@ -314,7 +315,7 @@ namespace kamite::native::libvu0
         uint32_t off16(uint32_t address) { return (address & ~0xFu) & PS2_RAM_MASK; } // after the checks
 
         // ---- sceVu0CopyMatrix 0x30A548 (a0 = out, a1 = in): lq a2, a3, t0, t1; sq them ---------------------------
-        constexpr uint32_t kCopyMatrix = 0x30A548u;
+        constexpr uint32_t kCopyMatrix = guestAddress(0x30A548u);
         template <class Env>
         void copyMatrixOn(Env &env, R5900Context *ctx)
         {
@@ -344,7 +345,7 @@ namespace kamite::native::libvu0
         }
 
         // ---- sceVu0UnitMatrix 0x30A5A0 (a0 = out): vf4 = (0,0,0,1), vf5-vf7 its rotations; rows 3..0 ------------
-        constexpr uint32_t kUnitMatrix = 0x30A5A0u;
+        constexpr uint32_t kUnitMatrix = guestAddress(0x30A5A0u);
         template <class Env>
         void unitMatrixOn(Env &env, R5900Context *ctx)
         {
@@ -378,7 +379,7 @@ namespace kamite::native::libvu0
         }
 
         // ---- sceVu0MulVector 0x30A4D0 (a0 = out, a1, a2): vf6 = vf4 * vf5 ----------------------------------------
-        constexpr uint32_t kMulVector = 0x30A4D0u;
+        constexpr uint32_t kMulVector = guestAddress(0x30A4D0u);
         template <class Env>
         bool mulVectorCheck(Env &env, uint32_t a0, uint32_t a1, uint32_t a2)
         {
@@ -408,7 +409,7 @@ namespace kamite::native::libvu0
         }
 
         // ---- sceVu0ScaleVector 0x30A4E8 (a0 = out, a1 = v, f12 = s): t0 = mfc1 f12, vf5 = qmtc2 t0, vf6 = v * s ----
-        constexpr uint32_t kScaleVector = 0x30A4E8u;
+        constexpr uint32_t kScaleVector = guestAddress(0x30A4E8u);
         template <class Env>
         void scaleVectorOn(Env &env, R5900Context *ctx)
         {
@@ -440,7 +441,7 @@ namespace kamite::native::libvu0
         }
 
         // ---- sceVu0OuterProduct 0x30A328 (a0 = out, a1, a2): vf6.xyz = a x b, vf6.w = vf6.w - vf6.w (= +0) --------
-        constexpr uint32_t kOuterProduct = 0x30A328u;
+        constexpr uint32_t kOuterProduct = guestAddress(0x30A328u);
         template <class Env>
         void outerProductOn(Env &env, R5900Context *ctx)
         {
@@ -473,7 +474,7 @@ namespace kamite::native::libvu0
         }
 
         // ---- sceVu0Normalize 0x30A370 (a0 = out, a1 = v) ---------------------------------------------------------
-        constexpr uint32_t kNormalize = 0x30A370u;
+        constexpr uint32_t kNormalize = guestAddress(0x30A370u);
         template <class Env>
         void normalizeOn(Env &env, R5900Context *ctx)
         {
@@ -501,7 +502,7 @@ namespace kamite::native::libvu0
         }
 
         // ---- sceVu0TransMatrix 0x30A508 (a0 = out, a1 = m, a2 = v): out = m with row 3's xyz + v.xyz ------------
-        constexpr uint32_t kTransMatrix = 0x30A508u;
+        constexpr uint32_t kTransMatrix = guestAddress(0x30A508u);
         template <class Env>
         void transMatrixOn(Env &env, R5900Context *ctx)
         {
@@ -534,7 +535,7 @@ namespace kamite::native::libvu0
         }
 
         // ---- sceVu0TransposeMatrix 0x30A3B0 (a0 = out, a1 = in): integer word shuffles in t0-t7 ------------------
-        constexpr uint32_t kTransposeMatrix = 0x30A3B0u;
+        constexpr uint32_t kTransposeMatrix = guestAddress(0x30A3B0u);
         Words gprWords(const R5900Context *ctx, int reg)
         {
             Words w;
@@ -577,7 +578,7 @@ namespace kamite::native::libvu0
         }
 
         // ---- sceVu0InversMatrix 0x30A3F8 (a0 = out, a1 = in): rigid inverse (transposed 3x3, -t * R) ------------
-        constexpr uint32_t kInversMatrix = 0x30A3F8u;
+        constexpr uint32_t kInversMatrix = guestAddress(0x30A3F8u);
         template <class Env>
         void inversOn(Env &env, R5900Context *ctx)
         {
@@ -637,7 +638,7 @@ namespace kamite::native::libvu0
         }
 
         // ---- capVu0Length 0x1F7DF8 (the game's own; a0 = v): f0 = |v.xyz| (v0 = vf4 whole) ----------------------
-        constexpr uint32_t kCapVu0Length = 0x1F7DF8u;
+        constexpr uint32_t kCapVu0Length = guestAddress(0x1F7DF8u);
         template <class Env>
         void lengthOn(Env &env, R5900Context *ctx)
         {
@@ -668,7 +669,7 @@ namespace kamite::native::libvu0
         // ---- sceVu0InnerProduct 0x30A348 (a0, a1; src/cod/0030a348.c): f0 = a.b (vmul.xyz, vaddy.x, vaddz.x) --------
         // vf4 = a, vf5 = the sum (w = b's), v0 = vf5 whole (qmfc2.ni), f0 = v0's low word; jr ra + nop. Rung 4 collision
         // (claude/rung4-collision-map.md C1): one of its 57 + 2 sites reads f6 after it, so the whole context.
-        constexpr uint32_t kInnerProduct = 0x30A348u;
+        constexpr uint32_t kInnerProduct = guestAddress(0x30A348u);
         template <class Env>
         bool innerProductNative(Env &env, R5900Context *ctx)
         {
@@ -689,7 +690,7 @@ namespace kamite::native::libvu0
         // ---- the one-call wrappers: addiu sp, -16; sd ra; jal <leaf> (nop); ld ra; jr ra (addiu sp, 16) -----------
         // MtxCopy 0x147528 -> CopyMatrix, MtxMultiply 0x147548 -> MulMatrix (with its checkpoints), the game's thunk
         // 0x101E28 -> capVu0Length. The leaf runs inline after the guest call's 8 cycles.
-        constexpr uint32_t kMtxCopy = 0x147528u, kMtxMultiply = 0x147548u, kLengthThunk = 0x101E28u;
+        constexpr uint32_t kMtxCopy = guestAddress(0x147528u), kMtxMultiply = guestAddress(0x147548u), kLengthThunk = guestAddress(0x101E28u);
         // The frame [sp - 16, sp): plain and clear of the leaf's data (offsets).
         bool wrapperFrame(const R5900Context *ctx, uint32_t &frame)
         {
@@ -767,7 +768,7 @@ namespace kamite::native::libvu0
         // ---- sceVu0CameraMatrix 0x30A8C8 (a0 = out, a1 = position, a2 = z axis, a3 = y axis) -----------------------
         // m = Unit; m[0] = norm(y x z); m[2] = norm(z); m[1] = m[2] x m[0]; m[3].xyz += position; out = Invers(m).
         // A 0xB0 frame: s0-s4 saved (sq), ra (sd), the matrix at sp, a temporary at sp + 0x40.
-        constexpr uint32_t kCameraMatrix = 0x30A8C8u;
+        constexpr uint32_t kCameraMatrix = guestAddress(0x30A8C8u);
         template <class Env>
         bool cameraMatrix(Env &env, R5900Context *ctx)
         {
@@ -799,7 +800,7 @@ namespace kamite::native::libvu0
             e::sq(env, ctx, e::s0, frame + 0xA0u);
             e::move(ctx, e::s3, e::a1);
             e::write64(env, frame + 0x50u, e::u64(ctx, e::ra));
-            e::jal(ctx, 0x30A8F4u, kUnitMatrix, true);
+            e::jal(ctx, guestAddress(0x30A8F4u), kUnitMatrix, true);
             e::move(ctx, e::s2, e::a2);
             if (env.call())
                 return true;
@@ -808,14 +809,14 @@ namespace kamite::native::libvu0
             e::setS32(ctx, e::s0, sp + 0x40u);
             e::move(ctx, e::a2, e::s2);
             e::move(ctx, e::a1, e::s1);
-            e::jal(ctx, 0x30A908u, kOuterProduct, true);
+            e::jal(ctx, guestAddress(0x30A908u), kOuterProduct, true);
             e::move(ctx, e::a0, e::s0);
             if (env.call())
                 return true;
             outerProductOn(env, ctx);
 
             e::move(ctx, e::a0, e::sp);
-            e::jal(ctx, 0x30A914u, kNormalize, true);
+            e::jal(ctx, guestAddress(0x30A914u), kNormalize, true);
             e::move(ctx, e::a1, e::s0);
             if (env.call())
                 return true;
@@ -823,7 +824,7 @@ namespace kamite::native::libvu0
 
             e::setS32(ctx, e::s0, sp + 0x20u);
             e::move(ctx, e::a1, e::s2);
-            e::jal(ctx, 0x30A924u, kNormalize, true);
+            e::jal(ctx, guestAddress(0x30A924u), kNormalize, true);
             e::move(ctx, e::a0, e::s0);
             if (env.call())
                 return true;
@@ -831,7 +832,7 @@ namespace kamite::native::libvu0
 
             e::setS32(ctx, e::a0, sp + 0x10u);
             e::move(ctx, e::a2, e::sp);
-            e::jal(ctx, 0x30A934u, kOuterProduct, true);
+            e::jal(ctx, guestAddress(0x30A934u), kOuterProduct, true);
             e::move(ctx, e::a1, e::s0);
             if (env.call())
                 return true;
@@ -839,14 +840,14 @@ namespace kamite::native::libvu0
 
             e::move(ctx, e::a2, e::s3);
             e::move(ctx, e::a0, e::sp);
-            e::jal(ctx, 0x30A944u, kTransMatrix, true);
+            e::jal(ctx, guestAddress(0x30A944u), kTransMatrix, true);
             e::move(ctx, e::a1, e::sp);
             if (env.call())
                 return true;
             transMatrixOn(env, ctx);
 
             e::move(ctx, e::a0, e::s4);
-            e::jal(ctx, 0x30A950u, kInversMatrix, true);
+            e::jal(ctx, guestAddress(0x30A950u), kInversMatrix, true);
             e::move(ctx, e::a1, e::sp);
             if (env.call())
                 return true;
@@ -860,14 +861,14 @@ namespace kamite::native::libvu0
             e::setLow64(ctx, e::ra, e::read64(env, frame + 0x50u));
             const uint32_t target = e::u32(ctx, e::ra);
             e::setS32(ctx, e::sp, e::u32(ctx, e::sp) + 0xB0u);
-            e::jrRa(ctx, 0x30A970u, target, true);
+            e::jrRa(ctx, guestAddress(0x30A970u), target, true);
             return true;
         }
 
         // ---- sceVu0NormalLightMatrix 0x30A978 (a0 = out, a1 / a2 / a3 = the three light directions) ---------------
         // out[k] = norm(-light k) for k = 0..2, row 3 = (0, 0, 0, 1), then out transposed in place. A 0x60 frame:
         // f20 (swc1), s0-s2 (sq), ra (sd), the scaled vector at sp.
-        constexpr uint32_t kNormalLightMatrix = 0x30A978u;
+        constexpr uint32_t kNormalLightMatrix = guestAddress(0x30A978u);
         // Its checks from the values it will be called with (sp, a0-a3; vf0 from ctx); the frame's offset out.
         template <class Env>
         bool normalLightCheck(Env &env, const R5900Context *ctx, uint32_t sp0, uint32_t a0, uint32_t a1, uint32_t a2,
@@ -919,14 +920,14 @@ namespace kamite::native::libvu0
             e::move(ctx, e::s1, e::a2);
             e::move(ctx, e::s2, e::a3);
             e::write64(env, frame + 0x10u, e::u64(ctx, e::ra));
-            e::jal(ctx, 0x30A9A8u, kScaleVector, true);
+            e::jal(ctx, guestAddress(0x30A9A8u), kScaleVector, true);
             ctx->f[12] = ctx->f[20];
             if (env.call())
                 return false;
             scaleVectorOn(env, ctx);
 
             e::move(ctx, e::a1, e::sp);
-            e::jal(ctx, 0x30A9B4u, kNormalize, true);
+            e::jal(ctx, guestAddress(0x30A9B4u), kNormalize, true);
             e::move(ctx, e::a0, e::s0);
             if (env.call())
                 return false;
@@ -934,14 +935,14 @@ namespace kamite::native::libvu0
 
             e::move(ctx, e::a0, e::sp);
             ctx->f[12] = ctx->f[20];
-            e::jal(ctx, 0x30A9C4u, kScaleVector, true);
+            e::jal(ctx, guestAddress(0x30A9C4u), kScaleVector, true);
             e::move(ctx, e::a1, e::s1);
             if (env.call())
                 return false;
             scaleVectorOn(env, ctx);
 
             e::move(ctx, e::a1, e::sp);
-            e::jal(ctx, 0x30A9D0u, kNormalize, true);
+            e::jal(ctx, guestAddress(0x30A9D0u), kNormalize, true);
             e::setS32(ctx, e::a0, e::u32(ctx, e::s0) + 0x10u);
             if (env.call())
                 return false;
@@ -949,14 +950,14 @@ namespace kamite::native::libvu0
 
             ctx->f[12] = ctx->f[20];
             e::move(ctx, e::a0, e::sp);
-            e::jal(ctx, 0x30A9E0u, kScaleVector, true);
+            e::jal(ctx, guestAddress(0x30A9E0u), kScaleVector, true);
             e::move(ctx, e::a1, e::s2);
             if (env.call())
                 return false;
             scaleVectorOn(env, ctx);
 
             e::setS32(ctx, e::a0, e::u32(ctx, e::s0) + 0x20u);
-            e::jal(ctx, 0x30A9ECu, kNormalize, true);
+            e::jal(ctx, guestAddress(0x30A9ECu), kNormalize, true);
             e::move(ctx, e::a1, e::sp);
             if (env.call())
                 return false;
@@ -971,7 +972,7 @@ namespace kamite::native::libvu0
             e::write32(env, (s0 + 0x30u) & PS2_RAM_MASK, floatBits(ctx->f[0]));
             e::write32(env, (s0 + 0x3Cu) & PS2_RAM_MASK, floatBits(ctx->f[1]));
             e::write32(env, (s0 + 0x38u) & PS2_RAM_MASK, floatBits(ctx->f[0]));
-            e::jal(ctx, 0x30AA14u, kTransposeMatrix, true);
+            e::jal(ctx, guestAddress(0x30AA14u), kTransposeMatrix, true);
             e::write32(env, (s0 + 0x34u) & PS2_RAM_MASK, floatBits(ctx->f[0]));
             if (env.call())
                 return false;
@@ -985,7 +986,7 @@ namespace kamite::native::libvu0
             std::memcpy(&ctx->f[20], &f20, 4);
             const uint32_t target = e::u32(ctx, e::ra);
             e::setS32(ctx, e::sp, e::u32(ctx, e::sp) + 0x60u);
-            e::jrRa(ctx, 0x30AA30u, target, true);
+            e::jrRa(ctx, guestAddress(0x30AA30u), target, true);
             return true;
         }
 
@@ -999,7 +1000,7 @@ namespace kamite::native::libvu0
 
         // ---- func_001503B8 (a0 = model, a1 = out): out = MtxMultiply(model's matrix +0x80, a unit matrix with row 3's
         // xyz = the model's +0xC0..+0xC8). A 0x50 frame: the matrix at sp, ra at +0x40.
-        constexpr uint32_t kModelMatrix = 0x1503B8u;
+        constexpr uint32_t kModelMatrix = guestAddress(0x1503B8u);
         template <class Env>
         bool modelMatrix(Env &env, R5900Context *ctx)
         {
@@ -1051,7 +1052,7 @@ namespace kamite::native::libvu0
             lwc1(env, ctx, 0, e::v0, 0xC8);
             swc1(env, ctx, 2, e::sp, 0x30);
             swc1(env, ctx, 1, e::sp, 0x34);
-            e::jal(ctx, 0x150404u, kMtxMultiply, true);
+            e::jal(ctx, guestAddress(0x150404u), kMtxMultiply, true);
             swc1(env, ctx, 0, e::sp, 0x38);
             if (env.call())
                 return true;
@@ -1065,7 +1066,7 @@ namespace kamite::native::libvu0
             ld(env, ctx, e::ra, e::sp, 0x40);
             const uint32_t target = e::u32(ctx, e::ra);
             addiu(ctx, e::sp, e::sp, 0x50);
-            e::jrRa(ctx, 0x150410u, target, true);
+            e::jrRa(ctx, guestAddress(0x150410u), target, true);
             return true;
         }
 
@@ -1093,7 +1094,7 @@ namespace kamite::native::libvu0
 
         // ---- func_002D8008 (a0, a1, a2 = out, t0): a1 +0x3C = 1.0; out +0x30 = MulVector(a0 + 0x30, t0) (through the
         // frame). A 0x30 frame: the product at sp, ra at +0x10, s0 at +0x20. The native: lightColourReadable (R3).
-        constexpr uint32_t kLightColour = 0x2D8008u;
+        constexpr uint32_t kLightColour = guestAddress(0x2D8008u);
 
         // ==== the REWRITE natives, R3 (Nov 23): func_001503B8 and func_002D8008 from the decomp's C (4607c68) ==========
         // kRenderPath | kChargeAtEnd (their only callers ignore v0: 0x14C7E8 for 0x1503B8; 0x153B00 / 0x154240 reload it
@@ -1182,7 +1183,7 @@ namespace kamite::native::libvu0
         // three directions +0x161A0 / B0 / C0), out row 3 = the ambient; colours rows 0-2 = the set's +0x161D0 / E0 / F0,
         // row 3 = +0x40 (xyz * 1.0); every lane clamped to 0..1 (VMAX vf0.x, VMINI vf0.w). A 0x50 frame: ra at sp,
         // s3 / s2 / s1 / s0 at +0x10 / 20 / 30 / 40.
-        constexpr uint32_t kLightMatrix = 0x2D7E50u;
+        constexpr uint32_t kLightMatrix = guestAddress(0x2D7E50u);
         template <class Env>
         bool lightMatrix(Env &env, R5900Context *ctx)
         {
@@ -1227,7 +1228,7 @@ namespace kamite::native::libvu0
             daddu(ctx, e::a0, e::s0, e::zero);
             sd(env, ctx, e::ra, e::sp, 0);
             daddu(ctx, e::s1, e::t1, e::zero);
-            e::jal(ctx, 0x2D7E9Cu, kNormalLightMatrix, true);
+            e::jal(ctx, guestAddress(0x2D7E9Cu), kNormalLightMatrix, true);
             addu(ctx, e::a1, e::s2, e::a1);
             if (env.call())
                 return true;
@@ -1236,7 +1237,7 @@ namespace kamite::native::libvu0
             addiu(ctx, e::v1, e::zero, -1);
             addiu(ctx, e::s0, e::s0, 0x30);
             addiu(ctx, e::v0, e::zero, 0x3);
-            if (!copyFour(env, ctx, e::s1, e::v0, e::s0, e::v1, 0x2D7EC0u, 0x2D7EB0u))
+            if (!copyFour(env, ctx, e::s1, e::v0, e::s0, e::v1, guestAddress(0x2D7EC0u), guestAddress(0x2D7EB0u)))
                 return true;
             lui(ctx, e::v0, 0x1);
             daddu(ctx, e::v1, e::s3, e::zero);
@@ -1248,7 +1249,7 @@ namespace kamite::native::libvu0
             addiu(ctx, e::t0, e::s3, 0x30);
             addiu(ctx, e::t1, e::s2, 0x40);
             addiu(ctx, e::a1, e::zero, -1);
-            if (!copyFour(env, ctx, e::v0, e::a0, e::v1, e::a1, 0x2D7F00u, 0x2D7EF0u))
+            if (!copyFour(env, ctx, e::v0, e::a0, e::v1, e::a1, guestAddress(0x2D7F00u), guestAddress(0x2D7EF0u)))
                 return true;
             lui(ctx, e::v0, 0x1);
             daddu(ctx, e::v1, e::a2, e::zero);
@@ -1256,7 +1257,7 @@ namespace kamite::native::libvu0
             addiu(ctx, e::a0, e::zero, 0x3);
             addu(ctx, e::v0, e::s2, e::v0);
             addiu(ctx, e::a1, e::zero, -1);
-            if (!copyFour(env, ctx, e::v0, e::a0, e::v1, e::a1, 0x2D7F30u, 0x2D7F20u))
+            if (!copyFour(env, ctx, e::v0, e::a0, e::v1, e::a1, guestAddress(0x2D7F30u), guestAddress(0x2D7F20u)))
                 return true;
             lui(ctx, e::v0, 0x1);
             daddu(ctx, e::v1, e::a3, e::zero);
@@ -1264,13 +1265,13 @@ namespace kamite::native::libvu0
             addiu(ctx, e::a1, e::zero, 0x3);
             addu(ctx, e::a0, e::s2, e::v0);
             addiu(ctx, e::v0, e::zero, -1);
-            if (!copyFour(env, ctx, e::a0, e::a1, e::v1, e::v0, 0x2D7F60u, 0x2D7F50u))
+            if (!copyFour(env, ctx, e::a0, e::a1, e::v1, e::v0, guestAddress(0x2D7F60u), guestAddress(0x2D7F50u)))
                 return true;
             daddu(ctx, e::v1, e::t0, e::zero);
             daddu(ctx, e::v0, e::t1, e::zero);
             addiu(ctx, e::a0, e::zero, 0x3);
             addiu(ctx, e::a1, e::zero, -1);
-            if (!copyFour(env, ctx, e::v0, e::a0, e::v1, e::a1, 0x2D7F88u, 0x2D7F78u))
+            if (!copyFour(env, ctx, e::v0, e::a0, e::v1, e::a1, guestAddress(0x2D7F88u), guestAddress(0x2D7F78u)))
                 return true;
             lui(ctx, e::at, 0x3F80);
             e::mtc1(ctx, e::at, 0);
@@ -1297,7 +1298,7 @@ namespace kamite::native::libvu0
             ld(env, ctx, e::ra, e::sp, 0);
             const uint32_t target = e::u32(ctx, e::ra);
             addiu(ctx, e::sp, e::sp, 0x50);
-            e::jrRa(ctx, 0x2D7FFCu, target, true);
+            e::jrRa(ctx, guestAddress(0x2D7FFCu), target, true);
             return true;
         }
 
@@ -1306,7 +1307,7 @@ namespace kamite::native::libvu0
         // corner w is below f12 by the compare key. A 0x140 frame: the centre row at sp, its transform at +0x10 / +0x20,
         // the matrix copy at +0x30, the corners at +0x70..; ra +0xF0, s2 / s1 / s0 +0x100 / 110 / 120, f20 / f21 +0x130 /
         // 138. Each guest call (ApplyMatrix 17 times, MtxCopy) and the corner loop's branch can stop it.
-        constexpr uint32_t kBoxTest = 0x1F8DF8u, kViewMatrix = 0x5CAFF0u;
+        constexpr uint32_t kBoxTest = guestAddress(0x1F8DF8u), kViewMatrix = guestAddress(0x5CAFF0u);
         constexpr uint32_t kOne = 0x3F800000u;
         template <class Env>
         bool boxTest(Env &env, R5900Context *ctx)
@@ -1374,7 +1375,7 @@ namespace kamite::native::libvu0
             sqc2(env, ctx, 4, e::sp, 0x20);
             daddu(ctx, e::a0, e::s0, e::zero);
             daddu(ctx, e::a1, e::s2, e::zero);
-            e::jal(ctx, 0x1F8E58u, kApplyMatrix, true);
+            e::jal(ctx, guestAddress(0x1F8E58u), kApplyMatrix, true);
             daddu(ctx, e::a2, e::s0, e::zero);
             if (env.call())
                 return true;
@@ -1385,14 +1386,14 @@ namespace kamite::native::libvu0
             sqc2(env, ctx, 4, e::sp, 0x10);
             addiu(ctx, e::v0, e::sp, 0x10);
             lwc1(env, ctx, 0, e::sp, 0x10); // beq sp, v0's delay slot (never taken)
-            e::delaySlot(ctx, 0x1F8E6Cu);
+            e::delaySlot(ctx, guestAddress(0x1F8E6Cu));
             lwc1(env, ctx, 1, e::sp, 0x14);
             lwc1(env, ctx, 2, e::sp, 0x18);
             swc1(env, ctx, 0, e::sp, 0);
             swc1(env, ctx, 1, e::sp, 4);
             swc1(env, ctx, 2, e::sp, 8);
             daddu(ctx, e::a1, e::s2, e::zero);
-            e::jal(ctx, 0x1F8E8Cu, kMtxCopy, true);
+            e::jal(ctx, guestAddress(0x1F8E8Cu), kMtxCopy, true);
             addiu(ctx, e::a0, e::sp, 0x30);
             if (env.call())
                 return true;
@@ -1458,7 +1459,7 @@ namespace kamite::native::libvu0
             {
                 daddu(ctx, e::a0, e::s0, e::zero);
                 addiu(ctx, e::a1, e::sp, 0x30);
-                e::jal(ctx, 0x1F8F70u, kApplyMatrix, true);
+                e::jal(ctx, guestAddress(0x1F8F70u), kApplyMatrix, true);
                 daddu(ctx, e::a2, e::s0, e::zero);
                 if (env.call())
                     return true;
@@ -1471,7 +1472,7 @@ namespace kamite::native::libvu0
                 lw(env, ctx, e::a1, e::s1, -0x5010);
                 daddu(ctx, e::a0, e::s0, e::zero);
                 daddu(ctx, e::a2, e::s0, e::zero);
-                e::jal(ctx, 0x1F8F94u, kApplyMatrix, true);
+                e::jal(ctx, guestAddress(0x1F8F94u), kApplyMatrix, true);
                 addiu(ctx, e::s2, e::s2, 1);
                 if (env.call())
                     return true;
@@ -1480,16 +1481,16 @@ namespace kamite::native::libvu0
                 slti(ctx, e::v0, e::s2, 0x8);
                 const bool again = e::u64(ctx, e::v0) != 0u;
                 addiu(ctx, e::s0, e::s0, 0x10);
-                e::delaySlot(ctx, 0x1F8FA0u);
+                e::delaySlot(ctx, guestAddress(0x1F8FA0u));
                 if (!again)
                     break;
-                ctx->pc = 0x1F8F68u;
+                ctx->pc = guestAddress(0x1F8F68u);
                 if (env.checkpoint(32u))
                     return true;
             }
             // the smallest w by the compare key (c.lt.s f1, f0; bc1tl mov.s f0, f1)
             lwc1(env, ctx, 0, e::sp, 0x7C);
-            const uint32_t minSites[7] = {0x1F8FB8u, 0x1F8FCCu, 0x1F8FE0u, 0x1F8FF4u, 0x1F9008u, 0x1F901Cu, 0x1F9030u};
+            const uint32_t minSites[7] = {guestAddress(0x1F8FB8u), guestAddress(0x1F8FCCu), guestAddress(0x1F8FE0u), guestAddress(0x1F8FF4u), guestAddress(0x1F9008u), guestAddress(0x1F901Cu), guestAddress(0x1F9030u)};
             for (int k = 0; k < 7; ++k)
             {
                 lwc1(env, ctx, 1, e::sp, 0x8C + 0x10 * k);
@@ -1502,7 +1503,7 @@ namespace kamite::native::libvu0
             }
             e::setC(ctx, e::cLt(ctx, 21, 0));
             daddu(ctx, e::v0, e::zero, e::zero); // bc1t's delay slot
-            e::delaySlot(ctx, 0x1F9040u);
+            e::delaySlot(ctx, guestAddress(0x1F9040u));
             if (!e::cBit(ctx))
                 addiu(ctx, e::v0, e::zero, 0x1);
             lqOp(env, ctx, e::s0, e::sp, 0x120);
@@ -1513,7 +1514,7 @@ namespace kamite::native::libvu0
             lwc1(env, ctx, 20, e::sp, 0x130);
             const uint32_t target = e::u32(ctx, e::ra);
             addiu(ctx, e::sp, e::sp, 0x140);
-            e::jrRa(ctx, 0x1F9064u, target, true);
+            e::jrRa(ctx, guestAddress(0x1F9064u), target, true);
             return true;
         }
     }

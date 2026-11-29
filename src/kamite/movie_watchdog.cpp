@@ -7,6 +7,7 @@
 // Skip intro: the boot's Clover Studio movie (descriptor 0, clover.sfd) is not r020's: the memory card task
 // (cMc_taskBody 0x2AE920) starts the task func_0030DA08, which plays it with the same poll loop (jal at 0x30DA6C) and
 // then starts the title. Under "skip_intro" its first poll reports it finished, so the task stops it at once.
+#include "kamite/guest_address.h"
 #include "kamite/movie_watchdog.h"
 #include "kamite/function_hooks.h"
 #include "kamite/log.h"
@@ -19,10 +20,10 @@ namespace kamite
 {
     namespace
     {
-        constexpr uint32_t kGetStatus = 0x2B4EC8u;
-        constexpr uint32_t kEndingReturn = 0x7993DCu;    // r023 ending loop (jal at 0x7993D4)
-        constexpr uint32_t kMovieListReturn = 0x16116Cu; // r000 movie list (jal at 0x161164)
-        constexpr uint32_t kCloverReturn = 0x30DA74u;    // the boot's Clover Studio movie (jal at 0x30DA6C)
+        constexpr uint32_t kGetStatus = guestAddress(0x2B4EC8u);
+        constexpr uint32_t kEndingReturn = guestAddress(0x7993DCu);    // r023 ending loop (jal at 0x7993D4)
+        constexpr uint32_t kMovieListReturn = guestAddress(0x16116Cu); // r000 movie list (jal at 0x161164)
+        constexpr uint32_t kCloverReturn = guestAddress(0x30DA74u);    // the boot's Clover Studio movie (jal at 0x30DA6C)
         constexpr uint64_t kStallFields = 1200u;         // 20 s at 60 fields/s of emulated time
         GuestFunction g_getStatus = nullptr;
         uint32_t g_handle = 0;

@@ -21,6 +21,7 @@
 // A HUD group's anchor comes from its x extent in the previous frame (before narrowing): narrower than 12% of the
 // screen = its own centre (button prompts over things in the 3D view); else by the third its centre is in: the
 // screen's left edge, centre or right edge.
+#include "kamite/guest_address.h"
 #include "kamite/hud_layout.h"
 #include "runtime/ps2_hotkeys.h"
 #include "kamite/game_layout.h"
@@ -52,21 +53,21 @@ namespace kamite::hud
             Centered,
         };
 
-        constexpr uint32_t kScreenWidth = 0x3C1180u;
-        constexpr uint32_t kScreenYOffset = 0x586B80u;
+        constexpr uint32_t kScreenWidth = guestAddress(0x3C1180u);
+        constexpr uint32_t kScreenYOffset = guestAddress(0x586B80u);
         constexpr uint32_t kSubScrPointer = game::SubScr::kPointer; // D_003BD930: the cSubScr (pause menu and its screens)
         // The tutorial pop-up: cCockTutorial at the game object D_003BD6E8 + 0x1A20, its state byte at +0xB8 (1..4 while
         // its panel is drawn, ForwardIfStateActive_147460); decomp src/cod/001bf8c8.c.
-        constexpr uint32_t kGameObject = 0x3BD6E8u, kTutorialState = 0x1A20u + 0xB8u;
+        constexpr uint32_t kGameObject = guestAddress(0x3BD6E8u), kTutorialState = 0x1A20u + 0xB8u;
         // The jukebox (the shop's radio): its layout is drawn by Entry_runHookAndDraw (cIDBase_trans returning to
         // 0x1F5EE4) over the live scene with an invisible backdrop bigger than the screen (texture 0x3800, alpha 0):
         // an in-world screen like the tutorial pop-up, not a menu (counted as one, the picture went 4:3, Oct 25).
-        constexpr uint32_t kJukeBoxTransReturn = 0x001F5EE4u;
+        constexpr uint32_t kJukeBoxTransReturn = guestAddress(0x001F5EE4u);
         // The petit devil's ring (room 0x40, r040.rel, linked at 0x799080): PetitDevilId::Trans (0x7995B8) draws two
         // layouts; the first's entry 0 is the ring's own screen fade (SetFade 0x799888 shows / hides it), full screen
         // and left shown through the fight. Counted as a menu background, the ring went 4:3 (K, Nov 2 F6 dump). The
         // return address is only r040's while its code is there: the jal and the delay slot around it are checked.
-        constexpr uint32_t kPetitDevilFadeReturn = 0x007995D0u;
+        constexpr uint32_t kPetitDevilFadeReturn = guestAddress(0x007995D0u);
         bool petitDevilFade(const uint8_t *rdram, uint32_t caller);
         // The casino games' dimmer: a full-screen entry of the game's own layout faded in over the live table (grey,
         // alpha 0x40 / 0x48) and out again, then left drawn at alpha 0 until the next round or the game closes. Counted
@@ -74,13 +75,13 @@ namespace kamite::hud
         // BlackJackId__Trans' layout (cIDBase_trans returns to 0x1D5194), entry 30 (IdGlow_setState 0x1D6A70, Win /
         // Lose / Push). Slots, both machines: the slot UI's own layout (func_001E7440's second cIDBase_trans, returns to
         // 0x1E7460), entry 1 (CustomIDOwner_setColorMode 0x1E7660, behind the pay table).
-        constexpr uint32_t kBlackJackTransReturn = 0x001D5194u, kSlotTransReturn = 0x001E7460u;
+        constexpr uint32_t kBlackJackTransReturn = guestAddress(0x001D5194u), kSlotTransReturn = guestAddress(0x001E7460u);
         bool casinoDimmer(const uint8_t *rdram, uint32_t caller, uint32_t layout, uint32_t entry);
         constexpr uint32_t kPlayerBar = 0xF0000001u, kRadar = 0xF0000002u, kRoulette = 0xF0000003u, kMoney = 0xF0000004u;
         // The gold counter under the minimap (cCockMoney, its trans func_00143998 is a cockpit vtable method, not in
         // the radar's trans): the cIDBase_trans of its own layout returns to 0x1439E0, its "+gold" pop-ups' to
         // 0x143A4C. Its number and shadow are the text entries at +0x9C / +0xA0 (message 0x3010, func_00143670).
-        constexpr uint32_t kMoneyTransReturn = 0x001439E0u, kMoneyPopTransReturn = 0x00143A4Cu;
+        constexpr uint32_t kMoneyTransReturn = guestAddress(0x001439E0u), kMoneyPopTransReturn = guestAddress(0x00143A4Cu);
         constexpr uint32_t kMoneyText = 0x9Cu, kMoneyShadow = 0xA0u;
 
         namespace ent = game::IDBaseEnt;
@@ -234,8 +235,9 @@ namespace kamite::hud
 
         bool petitDevilFade(const uint8_t *rdram, uint32_t caller)
         {
-            return caller == kPetitDevilFadeReturn && read32(rdram, 0x007995C8u) == 0x0C0AAB0Au && // jal cIDBase_trans
-                   read32(rdram, 0x007995CCu) == 0x26040010u;                                       // a0 = this + 0x10
+            constexpr uint32_t callDrawLayout = 0x0C000000u | (guestAddress(0x002AAC28u) >> 2);
+            return caller == kPetitDevilFadeReturn && read32(rdram, guestAddress(0x007995C8u)) == callDrawLayout &&
+                   read32(rdram, guestAddress(0x007995CCu)) == 0x26040010u;                                       // a0 = this + 0x10
         }
 
         bool casinoDimmer(const uint8_t *rdram, uint32_t caller, uint32_t layout, uint32_t entry)
@@ -348,7 +350,7 @@ namespace kamite::hud
         // The boss bars' cIDBase_trans calls (cCockBossBar, cCockLastBossBar, cCockMiddleBoss): of isHudCaller's.
         bool isBossBarCaller(uint32_t ra)
         {
-            return ra == 0x0013CFA0u || ra == 0x0013EC38u || ra == 0x001406CCu || ra == 0x001406FCu;
+            return ra == guestAddress(0x0013CFA0u) || ra == guestAddress(0x0013EC38u) || ra == guestAddress(0x001406CCu) || ra == guestAddress(0x001406FCu);
         }
 
         // n vertices, x at address + i*16 (y at +4), in GS units: screen*16 + offset (offset 0 for the font drawer).
@@ -592,13 +594,13 @@ namespace kamite::hud
         {
             switch (ra)
             {
-            case 0x0013C18Cu:
-            case 0x0013CFA0u:
-            case 0x0013E728u:
-            case 0x0013E73Cu:
-            case 0x0013EC38u:
-            case 0x001406CCu:
-            case 0x001406FCu:
+            case guestAddress(0x0013C18Cu):
+            case guestAddress(0x0013CFA0u):
+            case guestAddress(0x0013E728u):
+            case guestAddress(0x0013E73Cu):
+            case guestAddress(0x0013EC38u):
+            case guestAddress(0x001406CCu):
+            case guestAddress(0x001406FCu):
                 return true;
             default:
                 return false;
@@ -660,7 +662,7 @@ namespace kamite::hud
                 return;
             }
             const uint32_t layout = GPR_U32(ctx, 18) & PS2_RAM_MASK;
-            const uint32_t key = caller == 0x001406CCu || caller == 0x001406FCu ? kMiddleBoss : layout;
+            const uint32_t key = caller == guestAddress(0x001406CCu) || caller == guestAddress(0x001406FCu) ? kMiddleBoss : layout;
             const float width = screenWidth(rdram);
             float fallback = 0.5f * width;
             if (g_last.find(key) == g_last.end() && g_seen.find(key) == g_seen.end() && g_known.find(key) == g_known.end())

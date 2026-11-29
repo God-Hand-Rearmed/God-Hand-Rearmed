@@ -1,4 +1,5 @@
 #include "kamite/launcher_platform.h"
+#include "kamite/game_disc.h"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -332,6 +333,7 @@ namespace kamite::launcher::platform
     static std::filesystem::path pickWith(void *window, PickKind kind)
     {
         const bool folder = kind == PickKind::Folder;
+        const std::string discTitle = std::string("Choose your disc image (") + kDiscEdition + ")";
 #if defined(_WIN32)
         const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         std::filesystem::path result;
@@ -353,7 +355,8 @@ namespace kamite::launcher::platform
             {
                 const COMDLG_FILTERSPEC filters[] = {{L"PS2 disc image (*.iso, *.chd)", L"*.iso;*.chd"}, {L"All files", L"*.*"}};
                 dialog->SetFileTypes(2, filters);
-                dialog->SetTitle(L"Choose your disc image (USA, SLUS-21503)");
+                const std::wstring title(discTitle.begin(), discTitle.end());
+                dialog->SetTitle(title.c_str());
             }
             // A borderless window covering the whole monitor has its frames shown straight on screen, without the
             // desktop's composition, so the dialog opened over it stays invisible until something (the Start key)
@@ -405,7 +408,7 @@ namespace kamite::launcher::platform
         const std::string start = homeFolder() + "/";
         const char *title = folder ? "Choose the texture pack folder (the one holding replacements)"
                             : kind == PickKind::Zip ? "Choose a mod's zip to install"
-                                                    : "Choose your disc image (USA, SLUS-21503)";
+                                                    : discTitle.c_str();
         auto viaPortal = [&](portal::Result &result)
         {
             portal::Request request;

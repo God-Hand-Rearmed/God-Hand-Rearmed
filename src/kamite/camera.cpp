@@ -29,6 +29,7 @@
 //   func_00211C08 0x2126C4, 0x2127D0  c.le.s $f0,$f1: $f0 = 60 degrees (the wedge), $f1 = the angle
 //   func_00262AA8 0x263CF4 ... 0x267FC8 (9)  c.lt.s $f0,$f1: $f0 = the angle, $f1 = the level's lunge cone
 // The hooks run before the compare and scale the cone's register (every path after it loads both registers again).
+#include "kamite/guest_address.h"
 #include "kamite/camera.h"
 #include "kamite/hitbox_overlay.h"
 #include "kamite/camera_presets.h"
@@ -122,7 +123,7 @@ namespace kamite
         // The camera preset the battle camera eases to (D_003BD540, an index into 0x3BD548/0x3BD5F0/0x3BD698): 0, 1
         // the usual battle framings; 2, 5, 6, 7, 10, 11, 12 bosses'; 3, 4, 8, 9, 13 the close-ups of grabs and
         // special moves (the game's own moment: the Modern controls step aside).
-        constexpr uint32_t kCameraPreset = 0x3BD540u;
+        constexpr uint32_t kCameraPreset = guestAddress(0x3BD540u);
 
         // The player camera (cPlCamera, s1 in its own hooks; s4 in cCamera_update) and when its own logic last updated
         // it: the see-through oval below works from these.
@@ -353,7 +354,7 @@ namespace kamite
         // fades in over 0.15 s, stays 0.3 s after the last block and fades out over 0.3 s (steady clock, so the same at
         // 30 and 60). Each line stops 0.25 m short of its point (a wall Gene leans on is not in the way). Collision only:
         // a visible piece with no collision behind it doesn't turn the oval on alone (it still dissolves once on).
-        constexpr uint32_t kCollScroll = 0x5CAE50u, kEmListHead = 0x5864F0u + 0x500u;
+        constexpr uint32_t kCollScroll = guestAddress(0x5CAE50u), kEmListHead = guestAddress(0x5864F0u) + 0x500u;
         constexpr float kSeeFadeIn = 0.15f, kSeeHold = 0.3f, kSeeFadeOut = 0.3f, kSeeShort = 0.25f;
         float g_seeLevel = 0.0f;       // 0..1, game thread
         float g_seeFit[4] = {};        // the oval sent: centre x, y, radii x, y (GS pixels), game thread
@@ -826,7 +827,7 @@ namespace kamite
         float facingYawFor(const uint8_t *rdram, float ex, float ez)
         {
             uint32_t gene = 0, pos = 0;
-            std::memcpy(&gene, rdram + 0x747A94u, 4);
+            std::memcpy(&gene, rdram + guestAddress(0x747A94u), 4);
             gene &= 0x1FFFFFFFu;
             if (gene < 0x100000u || gene + 0x200u > PS2_RDRAM_SIZE)
                 return g_freeYaw;
@@ -836,8 +837,8 @@ namespace kamite
                 return g_freeYaw;
             const float dx = ex - loadFloat(rdram, pos), dz = ez - loadFloat(rdram, pos + 8u);
             uint32_t save = 0, first = 0;
-            std::memcpy(&save, rdram + 0x569B70u, 4);
-            std::memcpy(&first, rdram + 0x3BF160u, 4);
+            std::memcpy(&save, rdram + guestAddress(0x569B70u), 4);
+            std::memcpy(&first, rdram + guestAddress(0x3BF160u), 4);
             save &= 0x1FFFFFFFu;
             int16_t points = 0x7FFF;
             if (save >= 0x100000u && save + 0x20u <= PS2_RDRAM_SIZE)
@@ -890,7 +891,7 @@ namespace kamite
             if (!g_freeNow || !g_enemyView.load(std::memory_order_relaxed))
                 return;
             uint32_t gene = 0;
-            std::memcpy(&gene, rdram + 0x747A94u, 4);
+            std::memcpy(&gene, rdram + guestAddress(0x747A94u), 4);
             gene &= 0x1FFFFFFFu;
             const uint32_t spot = GPR_U32(ctx, 20) & 0x1FFFFFFFu;
             if (gene < 0x100000u || gene + 0x100u > PS2_RDRAM_SIZE || spot < 0x100000u || spot + 12u > PS2_RDRAM_SIZE)
@@ -938,8 +939,8 @@ namespace kamite
         // idle motion doesn't turn him (+0x104 stays put through it), but turning on the spot does (the stick, 6
         // degrees a frame), and a held heading let the camera lag and jump 20 degrees at a time (K, Nov 4: Gene looked
         // to snap while turning; case spinning_broken).
-        constexpr uint32_t kPlCameraUpdate = 0x139FA8u;
-        constexpr uint32_t kCameraUpdate = 0x138740u;
+        constexpr uint32_t kPlCameraUpdate = guestAddress(0x139FA8u);
+        constexpr uint32_t kCameraUpdate = guestAddress(0x138740u);
         constexpr uint32_t kShakeChannels[] = {0x254u, 0x268u}; // cCamVib: amplitude, speed, decay, phase, frames left
         PS2Runtime::RecompiledFunction g_plCameraUpdate = nullptr;
         PS2Runtime::RecompiledFunction g_cameraUpdate = nullptr;

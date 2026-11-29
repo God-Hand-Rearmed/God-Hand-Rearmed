@@ -129,17 +129,22 @@ namespace kamite::mod_list
             return {};
         }
 
-        // The texture folders right inside `dir`: textures/, replacements/, SLUS-21503/replacements/ (K, Nov 22: a texture
-        // pack is a mod, dropped in as it comes).
+        bool textureSerial(std::string_view name)
+        {
+            return name == "slus-21503" || name == "sles-54490";
+        }
+
+        // A PCSX2 texture pack can be dropped into mods as it comes.
         std::vector<fs::path> textureFoldersIn(const fs::path &dir)
         {
             std::vector<fs::path> out;
             for (const char *name : {"textures", "replacements"})
                 if (fs::path f = childFolder(dir, name); !f.empty())
                     out.push_back(f);
-            if (const fs::path serial = childFolder(dir, "slus-21503"); !serial.empty())
-                if (fs::path f = childFolder(serial, "replacements"); !f.empty())
-                    out.push_back(f);
+            for (const char *name : {"slus-21503", "sles-54490"})
+                if (const fs::path serial = childFolder(dir, name); !serial.empty())
+                    if (fs::path f = childFolder(serial, "replacements"); !f.empty())
+                        out.push_back(f);
             return out;
         }
 
@@ -174,7 +179,7 @@ namespace kamite::mod_list
                 const std::string rel = lower(utf8(f.lexically_relative(m.path)));
                 textureRels.push_back(rel);
                 const std::string top = topFolder(rel + "/");
-                if (top != "textures" && top != "replacements" && top != "slus-21503")
+                if (top != "textures" && top != "replacements" && !textureSerial(top))
                     wrapper = top;
             }
             const auto underTextures = [&](const std::string &rel) {
@@ -213,7 +218,7 @@ namespace kamite::mod_list
                         m.patches.push_back(it->path());
                 }
                 else if (top != "characters" && top != wrapper && top != "textures" && top != "replacements" &&
-                         top != "slus-21503")
+                         !textureSerial(top))
                     m.files.push_back(rel);
             }
             std::sort(m.files.begin(), m.files.end());
