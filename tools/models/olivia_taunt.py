@@ -3,14 +3,17 @@
 (resources/olivia/*.mot / *.seq; the game picks one of the two at random each time, claude/later.md "Olivia's taunts").
 
     python -I tools/models/olivia_taunt.py <clip.fbx> <extracted em/ema0.dat> <out.mot> <out.seq>
-        --voice <sound id> --voice-frame <frame> [--tolerance 0.004] [--report <hands.txt>]
+        --voice <sound id> --voice-frame <frame> [--upright] [--tolerance 0.004] [--report <hands.txt>]
 
 Needs Blender's Python module (pip install bpy), numpy and scipy. The retarget is the one K saw in the previews (Nov
 30): each bone's world rotation relative to the clip's rest (both T-poses) carried over, her own bone lengths, the
 hips' joint midpoint from the clip scaled by leg length. The legs are the clip's own through the game's leg IK: the
 foot targets (20 / 24) get the clip's ankles in model space (y on Gene's convention: a planted foot's target sits
 0.091 m under the ankle, 0.034 for her), their rotation the foot's in model space, the thighs' rotations as hints; the
-knees are left to the IK. Keys at 30 FPS (every 2nd frame of a 60 FPS clip), no loop.
+knees are left to the IK. Keys at 30 FPS (every 2nd frame of a 60 FPS clip), no loop. --upright (Threatening; K, Nov 30:
+"weirdly tilted", picked C): her pelvis and upper body turned as one about the forward axis, about the point between
+her feet, by the clip's mean sideways lean (her feet to her head), so she stands upright over her feet (the point between
+them then under her origin); the sway stays.
 SEQ (the game's taunt reads it): bits 0x50 the whole motion and 0x20 from frame 15 (the windows the player can leave
 the taunt by, as in both of Gene's), the taunt's moment (bit 0x01: the enemies' anger, the tension) at frames 50-51
 as in both of his, his voice line at the frame given, footsteps (sound 70) where a foot lands, and the hand shapes
@@ -118,6 +121,37 @@ def retarget(names, bind, mats, fps, bones, RB):
     return out, frames, s
 
 
+def lean(seq, RB):
+    """Per frame, her head's sideways lean (radians, atan2(x, y)) from the point between her foot targets (FK of 0-4)."""
+    out = []
+    for fr in seq:
+        W = Rot.from_euler('xyz', fr['E'][1]).as_matrix(); P = fr['hips'] + (RB[1] - RB[0])
+        for b in (2, 3, 4):
+            P = P + W @ (RB[b] - RB[b - 1])
+            W = W @ Rot.from_euler('xyz', fr['E'][b]).as_matrix()
+        fm = (fr['ank'][20] + fr['ank'][24]) / 2
+        out.append(math.atan2(P[0] - fm[0], P[1] - fm[1]))
+    return np.array(out)
+
+
+def upright(seq, RB):
+    """Pelvis (17), spine (1) and the hips' position turned about z (the forward axis) round the mean point between her
+    feet by the mean lean: bone 0 has no rotation of its own, so 17 and 1 carry the whole body above the legs."""
+    theta = float(lean(seq, RB).mean())
+    piv = np.mean([(fr['ank'][20] + fr['ank'][24]) / 2 for fr in seq], axis=0); piv[1] = 0.0
+    c, s_ = math.cos(theta), math.sin(theta)
+    R = np.array([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]])
+    for fr in seq:
+        fr['hips'] = R @ (fr['hips'] - piv) + piv
+        for b in (17, 1):
+            fr['E'][b] = Rot.from_matrix(R @ Rot.from_euler('xyz', fr['E'][b]).as_matrix()).as_euler('xyz')
+        # then the point between her feet over the origin (x): upright over them, her hips there too, as in a stance
+        fr['hips'][0] -= piv[0]
+        for k in fr['ank']:
+            fr['ank'][k][0] -= piv[0]
+    return theta
+
+
 def build_mot(seq, tol):
     n = len(seq)
     recs = [(255, c, 0, ('const', 0.0)) for c in range(3)]
@@ -193,10 +227,15 @@ def main(argv):
     opt = lambda k, d: (args.pop(args.index(k) + 1), args.remove(k))[0] if k in args else d
     tol = float(opt('--tolerance', 0.004)); voice = int(opt('--voice', -1)); vframe = int(opt('--voice-frame', 0))
     report = opt('--report', None)
+    up = '--upright' in args
+    if up:
+        args.remove('--upright')
     clip, ema0, out_mot, out_seq = args[:4]
     names, bind, mats, fps = dump(os.path.abspath(clip))
     bones, RB = her_skeleton(ema0)
     seq, frames, s = retarget(names, bind, mats, fps, bones, RB)
+    lean0 = math.degrees(float(lean(seq, RB).mean()))
+    theta = upright(seq, RB) if up else 0.0
     mot = build_mot(seq, tol)
     Mot(mot)
     n = len(seq)
@@ -207,6 +246,7 @@ def main(argv):
     seqb = write_seq(n, sounds, attacks)
     open(out_mot, 'wb').write(mot); open(out_seq, 'wb').write(seqb)
     lines = ['%s: %d frames at 30 FPS (%d at %g), size x%.3f; %d bytes MOT, %d bytes SEQ' % (os.path.basename(clip), n, len(mats), fps, s, len(mot), len(seqb)),
+             'sideways lean (mean) %.1f deg%s' % (lean0, ', turned upright by %.1f deg' % math.degrees(theta) if up else ''),
              'footsteps: %s' % steps] + ['hand %s shape %02d: frames %d-%d' % (side, k, a, b) for a, b, _, side, k in wins]
     print('\n'.join(lines))
     if report:

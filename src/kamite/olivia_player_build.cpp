@@ -294,8 +294,12 @@ namespace kamite::olivia_player
         }
 
         // Her hand (hers, relaxed) posed as Gene's relaxed hand (geneOpen) goes to `posed` (his vertices in geneOpen's
-        // order, model space).
-        bool transferHand(Bytes &hers, const Bytes &herBones, const Bytes &geneOpenIn, const std::vector<V3> &posed, int handBone)
+        // order, model space). `firm` (his vertices' 0..1, optional): where her vertex's neighbours among his carry it, the
+        // fit holds to the targets by up to `firmer` more (the L's thumb). `post` changes the fit (her merged vertices,
+        // about her hand bone; their rotations, which turn the normals) before it is written back.
+        using HandPost = std::function<void(std::vector<V3> &, std::vector<M3> &, const std::vector<std::vector<size_t>> &)>;
+        bool transferHand(Bytes &hers, const Bytes &herBones, const Bytes &geneOpenIn, const std::vector<V3> &posed, int handBone,
+                          const std::vector<double> *firm = nullptr, double firmer = 0.0, const HandPost &post = {})
         {
             Bytes geneOpen = geneOpenIn;
             HandMesh x = handMesh(hers), a = handMesh(geneOpen), b;
@@ -341,7 +345,9 @@ namespace kamite::olivia_player
                         nb[i].push_back(j), nb[j].push_back(i);
                 }
             // The targets: his 12 nearest vertices' rigid move.
+            constexpr double kLambda = 0.1;
             std::vector<V3> target(n);
+            std::vector<double> lambda(n, kLambda);
             for (size_t i = 0; i < n; ++i)
             {
                 std::vector<std::pair<double, size_t>> d(a.pos.size());
@@ -370,13 +376,15 @@ namespace kamite::olivia_player
                     addOuter(h, sub3(b.pos[d[static_cast<size_t>(k)].second], cb), sub3(a.pos[d[static_cast<size_t>(k)].second], ca), w[k] / wsum);
                 const V3 r = apply3(nearestRotation(h), sub3(u[i], ca));
                 target[i] = {r[0] + cb[0], r[1] + cb[1], r[2] + cb[2]};
+                if (firm && firm->size() == a.pos.size())
+                    for (int k = 0; k < 12; ++k)
+                        lambda[i] += firmer * w[k] / wsum * (*firm)[d[static_cast<size_t>(k)].second];
             }
             // As rigid as possible: (L + lambda I) X = lambda T + sum over edges 0.5 (R_i + R_j)(u_i - u_j).
-            constexpr double kLambda = 0.1;
             std::vector<double> chol(n * n, 0.0);
             for (size_t i = 0; i < n; ++i)
             {
-                chol[i * n + i] = static_cast<double>(nb[i].size()) + kLambda;
+                chol[i * n + i] = static_cast<double>(nb[i].size()) + lambda[i];
                 for (const size_t j : nb[i])
                     chol[i * n + j] -= 1.0;
             }
@@ -426,7 +434,7 @@ namespace kamite::olivia_player
                     std::vector<double> y(n);
                     for (size_t i = 0; i < n; ++i)
                     {
-                        y[i] = kLambda * target[i][static_cast<size_t>(c)];
+                        y[i] = lambda[i] * target[i][static_cast<size_t>(c)];
                         for (const size_t j : nb[i])
                         {
                             const V3 e = sub3(u[i], u[j]);
@@ -439,6 +447,8 @@ namespace kamite::olivia_player
                         xs[i][static_cast<size_t>(c)] = y[i];
                 }
             }
+            if (post)
+                post(xs, rot, nb);
             // Back into her mesh: positions, and the normals turned with their vertex.
             for (size_t i = 0; i < x.pos.size(); ++i)
             {
@@ -464,6 +474,101 @@ namespace kamite::olivia_player
         {
             Bytes geneSpread = geneSpreadIn;
             return transferHand(hers, herBones, geneOpen, handMesh(geneSpread).pos, handBone);
+        }
+
+        // The rotation by `angle` about the unit `axis`.
+        M3 axisAngle(const V3 &axis, double angle)
+        {
+            const double c = std::cos(angle), s = std::sin(angle), t = 1.0 - c, x = axis[0], y = axis[1], z = axis[2];
+            return {t * x * x + c, t * x * y - s * z, t * x * z + s * y, t * x * y + s * z, t * y * y + c, t * y * z - s * x,
+                    t * x * z - s * y, t * y * z + s * x, t * z * z + c};
+        }
+        M3 mul3(const M3 &p, const M3 &q)
+        {
+            M3 r{};
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j)
+                    for (int k = 0; k < 3; ++k)
+                        r[static_cast<size_t>(3 * i + j)] += p[static_cast<size_t>(3 * i + k)] * q[static_cast<size_t>(3 * k + j)];
+            return r;
+        }
+        // Her L's index made straighter (K, Nov 30: "too curved, unnaturally so"; picked 60%): from its tip (the vertex
+        // furthest along the fingers, x by `along`) the distance along the mesh; the bends at 0.55 and 0.25 of 7.5 cm from
+        // the tip turned 60% of the way toward the segment before each, blended over 1 cm.
+        void straightenIndex(std::vector<V3> &xs, std::vector<M3> &rot, const std::vector<std::vector<size_t>> &nb, double along)
+        {
+            const size_t n = xs.size();
+            if (n < 3)
+                return;
+            size_t tip = 0;
+            for (size_t k = 1; k < n; ++k)
+                if (along * xs[k][0] > along * xs[tip][0])
+                    tip = k;
+            std::vector<double> dist(n, 1e30);
+            std::vector<char> done(n, 0);
+            dist[tip] = 0.0;
+            for (size_t step = 0; step < n; ++step)
+            {
+                size_t v = n;
+                for (size_t k = 0; k < n; ++k)
+                    if (!done[k] && (v == n || dist[k] < dist[v]))
+                        v = k;
+                if (v == n || dist[v] >= 1e30)
+                    break;
+                done[v] = 1;
+                for (const size_t w : nb[v])
+                {
+                    const V3 e = sub3(xs[v], xs[w]);
+                    dist[w] = std::min(dist[w], dist[v] + std::sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]));
+                }
+            }
+            const auto band = [&](double at) {
+                V3 sum{};
+                int count = 0;
+                size_t near = 0;
+                for (size_t k = 0; k < n; ++k)
+                {
+                    if (std::fabs(dist[k] - at) < 0.004)
+                    {
+                        for (int c = 0; c < 3; ++c)
+                            sum[static_cast<size_t>(c)] += xs[k][static_cast<size_t>(c)];
+                        ++count;
+                    }
+                    if (std::fabs(dist[k] - at) < std::fabs(dist[near] - at))
+                        near = k;
+                }
+                return count ? V3{sum[0] / count, sum[1] / count, sum[2] / count} : xs[near];
+            };
+            const auto unit = [](V3 v) {
+                const double l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+                return l > 1e-12 ? V3{v[0] / l, v[1] / l, v[2] / l} : V3{0, 0, 0};
+            };
+            constexpr double kLength = 0.075, kFrac = 0.6, kBlend = 0.005;
+            double prev = 0.97;
+            for (const double j : {0.55, 0.25})
+            {
+                const double a = j * kLength;
+                const V3 joint = band(a), before = band(prev * kLength), after = band(a * 0.35);
+                const V3 p = unit(sub3(after, joint)), q = unit(sub3(joint, before));
+                const V3 cr{p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]};
+                const double sn = std::sqrt(cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]);
+                prev = j;
+                if (sn < 1e-9)
+                    continue;
+                const V3 axis{cr[0] / sn, cr[1] / sn, cr[2] / sn};
+                const double angle = std::atan2(sn, p[0] * q[0] + p[1] * q[1] + p[2] * q[2]) * kFrac;
+                const M3 r = axisAngle(axis, angle);
+                for (size_t k = 0; k < n; ++k)
+                {
+                    const double t = std::clamp((a + kBlend - dist[k]) / (2.0 * kBlend), 0.0, 1.0), w = t * t * (3.0 - 2.0 * t);
+                    if (w <= 0.0)
+                        continue;
+                    const V3 moved = apply3(r, sub3(xs[k], joint));
+                    for (int c = 0; c < 3; ++c)
+                        xs[k][static_cast<size_t>(c)] += w * (moved[static_cast<size_t>(c)] + joint[static_cast<size_t>(c)] - xs[k][static_cast<size_t>(c)]);
+                    rot[k] = mul3(axisAngle(axis, angle * w), rot[k]);
+                }
+            }
         }
 
         // ---- the L hand (K, Nov 30: Gene's 03 for her taunts, Loser's L at her forehead and Threatening's point): his
@@ -599,14 +704,20 @@ namespace kamite::olivia_player
                 }
             }
             std::vector<V3> posed(a.pos.size());
+            std::vector<double> thumb(a.pos.size());
             for (size_t i = 0; i < a.pos.size(); ++i)
             {
                 const double t = std::clamp((0.09 - dist[i0[i]]) / 0.03, 0.0, 1.0), w = t * t * (3.0 - 2.0 * t);
+                thumb[i] = w;
                 const V3 &p3 = u3[m[i0[i]]];
                 for (int k = 0; k < 3; ++k)
                     posed[i][static_cast<size_t>(k)] = p3[static_cast<size_t>(k)] + w * (s.pos[i][static_cast<size_t>(k)] - p3[static_cast<size_t>(k)]);
             }
-            return transferHand(hers, herBones, geneOpenIn, posed, handBone);
+            // K's picks (Nov 30, tech deck k-pc/olivia-taunts lfinal.py): the thumb held to his straight one 5x as firmly
+            // (lambda 0.1 -> 0.5; bending it at made-up joints twisted it at its knuckle), the index 60% straighter.
+            return transferHand(hers, herBones, geneOpenIn, posed, handBone, &thumb, 0.4, [handBone](std::vector<V3> &xs, std::vector<M3> &rot, const std::vector<std::vector<size_t>> &nbs) {
+                straightenIndex(xs, rot, nbs, handBone == 10 ? -1.0 : 1.0);
+            });
         }
 
         // ---- skin: a TIM3's palette (+16: picture header; total, CLUT bytes, image bytes, header size; the CLUT after
