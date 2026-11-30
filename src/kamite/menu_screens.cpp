@@ -2571,6 +2571,7 @@ namespace kamite::menu_screens
         int g_jbTarget = -1;  // a song 0..11 or RETURN (12) the pointer asked for
         bool g_jbOkThere = false;
         int g_jbCdTarget = -1; // a clicked CD
+        int g_jbEnterTo = -1;  // a song the list is being entered at (onJukeboxAfterMode puts the cursor there)
 
         // One step of the jukebox's own input this frame (its sound is the game's): a d-pad / CD bit, or OK alone.
         void jbPress(uint64_t repBits, bool ok, bool cancel = false)
@@ -2604,7 +2605,7 @@ namespace kamite::menu_screens
         {
             return {std::fmin(a.x0, b.x0), std::fmin(a.y0, b.y0), std::fmax(a.x1, b.x1), std::fmax(a.y1, b.y1)};
         }
-        void jbReset() { g_jbTarget = -1, g_jbOkThere = false, g_jbCdTarget = -1; }
+        void jbReset() { g_jbTarget = -1, g_jbOkThere = false, g_jbCdTarget = -1, g_jbEnterTo = -1; }
 
         void onJukebox(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
@@ -2725,7 +2726,11 @@ namespace kamite::menu_screens
                 return jbReset();
             if (mode != 1u)
             {
-                jbPress(kJbDown, false); // the CD row or RETURN: down is the list's first song
+                // The CD row or RETURN: down enters the list on its first song (0x1F659C: +0x20 = 0; its sound), then
+                // onJukeboxAfterMode puts the cursor on the song before the list is updated (K, Nov 30: song 1 lit up
+                // for a moment on the way from RETURN to song 6).
+                g_jbEnterTo = g_jbTarget;
+                jbPress(kJbDown, false);
                 return;
             }
             const int now = static_cast<int32_t>(rd32(self + kJbSong));
@@ -2749,6 +2754,18 @@ namespace kamite::menu_screens
 
     namespace
     {
+        // 0x1F6680 (the CDs' flags), which the jukebox's frame calls right after its mode's handler and before the list's
+        // update (0x1F6758): the list just entered by our press, its cursor goes to the song asked for.
+        void onJukeboxAfterMode(uint8_t *, R5900Context *ctx, PS2Runtime *)
+        {
+            const int to = std::exchange(g_jbEnterTo, -1);
+            const uint32_t self = GPR_U32(ctx, 4) & PS2_RAM_MASK;
+            if (to < 0 || !g_ram || !valid(self, 0x88u) || *at(self + kJbMode) != 1u || rd32(self + kJbSong) != 0u)
+                return;
+            const int32_t song = to;
+            std::memcpy(at(self + kJbSong), &song, sizeof(song));
+        }
+
         // cIDBase_move (0x2AAA40, $a0 = the layout): the light on its screen's own layout, or the shop's marker back.
         void onLayoutMove(uint8_t *, R5900Context *ctx, PS2Runtime *)
         {
@@ -2819,6 +2836,8 @@ namespace kamite::menu_screens
             KM_WARN(Input, "menu mouse: the dog race's dispatch not observed (no mouse or fast forward at the dog race)");
         if (!FunctionHooks::instance().observeEntry(0x001F5F70u, "jukebox frame (menu mouse)", &onJukebox))
             KM_WARN(Input, "menu mouse: the jukebox's frame not observed (no mouse at the jukebox)");
+        if (!FunctionHooks::instance().observeEntry(0x001F6680u, "jukebox CD flags (menu mouse: into the list)", &onJukeboxAfterMode))
+            KM_WARN(Input, "menu mouse: the jukebox's CD flags not observed (entering its list shows song 1 first)");
         if (!FunctionHooks::instance().observeEntry(0x001FC170u, "roulette slot set (menu mouse: list first)", &onSlotSet))
             KM_WARN(Input, "menu mouse: func_001FC170 not observed (list first stays open after a move goes in)");
         // Room-DLL screens (recomp/modules/*.toml hooks, flag menu_mouse: always on; the hooks do nothing while a case
