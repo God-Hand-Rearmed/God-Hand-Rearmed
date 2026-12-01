@@ -13,6 +13,7 @@ Newest first, one line per change; the code comments say how.
 ## December 1, 2026
 
 - Performance: the cloth's helpers (a link pushed out of the body's collision volumes, the volume list, the bend that keeps a node out of them, the nodes' reset to the pose, a rotation about an axis) and three small routines (an angle wrap, a sine, a string compare) run as native code, whole.
+- Olivia (Pre-Alpha): her own idle, walk, run and back-pedal (her run a little slower than Gene's), and another idle at a full Tension gauge.
 - Presets: Rearmed and Sleazy Mode play Strafing Tiger on keyboard & mouse; Classic uses the PS2's menu controls, the rest Western; Remastered's description, Cash and Money's help texts are new; trying Modern on the controller and going back no longer turns Classic or Remastered into Custom.
 - Performance: the wall check's query (the level's polygons and solids around a sphere, each pushing it out of the wall) runs as native code, whole.
 - Performance: the wall check's sphere tests (a sphere against a triangle or a quad of the level, and the closest point of a triangle they use) and three VU0 vector helpers (a squared length, a subtraction, a division) run as native code, whole.

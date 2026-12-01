@@ -849,6 +849,108 @@ namespace kamite::olivia_player
             return changed;
         }
 
+        // ---- her loops (Inputs::loops; claude/olivia-locomotion.md "Gene's locomotion, mapped").
+        // A women's motion in Gene's loops' layout: looped (+7), and each channel his idle / walk / run key that it lacks
+        // added as a constant 0, as his carry them (26 rot x = the jaw; 27 / 28 translations = the parts camera's eye /
+        // look-at, claude/boobplex.md). Records: u8 bone, u8 channel (encoding 0x00 constant: the value is the payload;
+        // 0x10 Hermite: the payload is its curve block's offset, so it moves by the records added), u16 count, u32
+        // flags, u32 payload; the last one the end record (channel 0xFF); the curve blocks after the table. False: not a
+        // MOT this can read.
+        bool asLoop(const Bytes &in, Bytes &out)
+        {
+            if (!inside(in, 0, 8) || std::memcmp(in.data(), "mtb3", 4) != 0)
+                return false;
+            const uint32_t count = in[6], table = 8u + 12u * count;
+            if (count == 0 || !inside(in, 0, table) || in[table - 12u + 1u] != 0xFF)
+                return false;
+            struct Channel
+            {
+                uint8_t bone, channel;
+            };
+            constexpr Channel kHis[] = {{26, 3}, {27, 0}, {27, 1}, {27, 2}, {28, 0}, {28, 1}, {28, 2}};
+            std::vector<Channel> add;
+            for (const Channel &c : kHis)
+            {
+                bool has = false;
+                for (uint32_t i = 0; i + 1 < count; ++i)
+                    has = has || (in[8u + 12u * i] == c.bone && (in[9u + 12u * i] & 0x0Fu) == c.channel);
+                if (!has)
+                    add.push_back(c);
+            }
+            if (count + add.size() > 255u)
+                return false;
+            const uint32_t shift = 12u * static_cast<uint32_t>(add.size());
+            out.assign(in.begin(), in.begin() + 8);
+            out[6] = static_cast<uint8_t>(count + add.size());
+            out[7] = 1;
+            for (uint32_t i = 0; i + 1 < count; ++i)
+            {
+                Bytes rec(in.begin() + 8 + 12 * i, in.begin() + 20 + 12 * i);
+                if ((rec[1] & 0xF0u) == 0x10u)
+                {
+                    if (r32(rec, 8) < table || !inside(in, r32(rec, 8), 12))
+                        return false;
+                    put32(rec, 8, r32(rec, 8) + shift);
+                }
+                else if ((rec[1] & 0xF0u) != 0x00u)
+                    return false;
+                out.insert(out.end(), rec.begin(), rec.end());
+            }
+            for (const Channel &c : add)
+            {
+                const uint8_t rec[12] = {c.bone, c.channel, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+                out.insert(out.end(), rec, rec + 12);
+            }
+            out.insert(out.end(), in.begin() + table - 12, in.end()); // the end record, then the curve blocks
+            return true;
+        }
+
+        // Its SEQ in Gene's terms: his footstep (sound 70; the game swaps it by floor type) where the enemies' (170) are,
+        // nothing else (their sound ids are another bank's, their windows mean other things), and a speed window over the
+        // whole loop when `rate` isn't 1 (first <= time < last, Motion_seq_ctr 0x2C8088; setMotionInfo puts the rate back
+        // to 1 at each motion's start). Layout as the game's: "SEQ\0", (u16 offset, u16 count) for speed / sound / attack
+        // / effect, the files' filler word, the rows, zeros to a multiple of 64.
+        constexpr uint16_t kEnemyStep = 170, kGeneStep = 70;
+        bool loopSeq(const Bytes &in, uint16_t frames, float rate, Bytes &out)
+        {
+            if (!inside(in, 0, 0x20) || r32(in, 0) != 0x514553u || r32(in, 4) != 0u)
+                return false;
+            const uint16_t soundAt = r16(in, 12), sounds = r16(in, 14);
+            if (!inside(in, soundAt, 12u * sounds))
+                return false;
+            std::vector<uint16_t> steps;
+            for (uint32_t i = 0; i < sounds; ++i)
+                if (r16(in, soundAt + 12u * i + 2u) == kEnemyStep)
+                    steps.push_back(r16(in, soundAt + 12u * i));
+            const bool speed = std::fabs(rate - 1.0f) > 1e-6f;
+            const uint16_t speedAt = 0x20, soundOut = static_cast<uint16_t>(speedAt + (speed ? 8 : 0)),
+                           end = static_cast<uint16_t>(soundOut + 12u * steps.size());
+            out.assign(0x20, 0);
+            put32(out, 0, 0x514553u);
+            put16(out, 8, speedAt);
+            put16(out, 10, speed ? 1 : 0);
+            put16(out, 12, soundOut);
+            put16(out, 14, static_cast<uint16_t>(steps.size()));
+            put16(out, 16, end);
+            put16(out, 20, end);
+            std::memcpy(out.data() + 0x18, in.data() + 0x18, 8);
+            if (speed)
+            {
+                out.resize(out.size() + 8, 0);
+                put16(out, speedAt + 2u, frames);
+                putf(out, speedAt + 4u, rate);
+            }
+            for (const uint16_t frame : steps)
+            {
+                const size_t at = out.size();
+                out.resize(at + 12, 0);
+                put16(out, at, frame);
+                put16(out, at + 2, kGeneStep);
+            }
+            pad(out, 64);
+            return true;
+        }
+
         bool fail(Built &out, const char *why)
         {
             out.error = why;
@@ -994,6 +1096,18 @@ namespace kamite::olivia_player
                 pl[e].bytes = mot;
                 pl[e + 1].bytes = seq;
                 ++out.taunts;
+            }
+        }
+        // Her loops (idle, walk, run, back-pedal, the Tension idles): the women's motions in his loops' layout where his are.
+        for (const Inputs::Loop &l : in.loops)
+        {
+            Bytes mot, seq;
+            if (l.slot + 1 < pl.size() && entryIs(pl[l.slot], "MOT") && entryIs(pl[l.slot + 1], "SEQ") && asLoop(l.mot, mot) &&
+                loopSeq(l.seq, r16(mot, 4), l.rate, seq))
+            {
+                pl[l.slot].bytes = std::move(mot);
+                pl[l.slot + 1].bytes = std::move(seq);
+                ++out.loops;
             }
         }
 

@@ -20,6 +20,7 @@
 //   - Gene's motions on her: what covers ground scaled by her height / Gene's (`ratio`, from the two heads' tops): the
 //     hips' and the ankle targets' x / z, the root motion (bone 255); the hips' and ankles' heights moved by the
 //     difference of the two skeletons (her legs are Gene's length, so the knees bend as his).
+//   - Her own taunts and loops (idle, walk, run, back-pedal, the Tension idles) in place of his (`tauntMot`, `loops`).
 // - Her coat: Gene's coat files (pl01, pl06, pl08, pl0a, pl12) with every vertex at its bone (drawn as nothing; the
 //   coat's object and chains run as before).
 
@@ -47,6 +48,17 @@ namespace kamite::olivia_player
         // Her taunts in place of Gene's two (pl00 139 + SEQ 140, 551 + SEQ 552; the game picks one of the two at random):
         // MOT and SEQ files made for her skeleton (resources/olivia, tools/models/olivia_taunt.py). Empty: his stay.
         std::vector<uint8_t> tauntMot[2], tauntSeq[2];
+        // Her own loops in Gene's (K, Dec 1; claude/olivia-locomotion.md): a women's motion as stored on the disc (its
+        // MOT and SEQ) in his pl00 entry `slot` and the SEQ after it, laid out as his loops are: looped; the channels his
+        // loops key that it lacks (26 the jaw, 27 / 28 the parts camera) a constant 0; the enemies' footsteps (sound
+        // 170) as his (70); its pace times `rate` (a SEQ speed window over the whole loop; 1: none). Empty: his stays.
+        struct Loop
+        {
+            size_t slot = 0;
+            std::vector<uint8_t> mot, seq;
+            float rate = 1.0f;
+        };
+        std::vector<Loop> loops;
         int hand2 = 0, hand3 = 1;    // her hand for Gene's shape 02 (spread palm) / 03 (pointing): 0 relaxed, 1 fist,
                                      // 2 for 02: a spread palm made from her relaxed hand by Gene's 00 -> 02; for 03: an
                                      // L (index and thumb out) made from it by Gene's 00 -> his 03 with his 02's thumb
@@ -57,7 +69,7 @@ namespace kamite::olivia_player
         std::vector<uint8_t> body;
         float ratio = 1.0f;            // her height / Gene's
         float hipDy = 0.0f, ankleDy = 0.0f;
-        int nodes = 0, motions = 0, channels = 0, skinColours = 0, spreadHands = 0, lHands = 0, taunts = 0;
+        int nodes = 0, motions = 0, channels = 0, skinColours = 0, spreadHands = 0, lHands = 0, taunts = 0, loops = 0;
         uint32_t textureBytes = 0;
         std::string error;
     };
