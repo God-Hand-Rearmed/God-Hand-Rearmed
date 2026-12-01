@@ -1,6 +1,7 @@
 // Playable Olivia's player files (see olivia_player_build.h). The formats: tools/models/gamemodel.py, mot.py.
 #include "kamite/olivia_player_build.h"
 #include "kamite/model_files.h"
+#include "kamite/mot_sample.h"
 
 #include <algorithm>
 #include <array>
@@ -951,6 +952,22 @@ namespace kamite::olivia_player
             return true;
         }
 
+        // Ground covered per motion frame: the root's (bone 255) x / z from the first frame to the last (the loop).
+        bool groundSpeed(const Bytes &mot, float &out)
+        {
+            if (!mot_sample::valid(mot.data(), mot.size()) || mot_sample::frames(mot.data()) < 2u)
+                return false;
+            const float last = static_cast<float>(mot_sample::frames(mot.data()) - 1u);
+            float x0 = 0.0f, x1 = 0.0f, z0 = 0.0f, z1 = 0.0f;
+            mot_sample::sample(mot.data(), mot.size(), 255, 0, 0.0f, x0);
+            mot_sample::sample(mot.data(), mot.size(), 255, 0, last, x1);
+            if (!mot_sample::sample(mot.data(), mot.size(), 255, 2, 0.0f, z0) ||
+                !mot_sample::sample(mot.data(), mot.size(), 255, 2, last, z1))
+                return false;
+            out = std::hypot(x1 - x0, z1 - z0) / last;
+            return std::isfinite(out);
+        }
+
         bool fail(Built &out, const char *why)
         {
             out.error = why;
@@ -1098,17 +1115,48 @@ namespace kamite::olivia_player
                 ++out.taunts;
             }
         }
-        // Her loops (idle, walk, run, back-pedal, the Tension idles): the women's motions in his loops' layout where his are.
+        // Her loops (idle, walk, run, back-pedal, the Tension idles; the critical health ones added after his entries):
+        // the women's motions in his loops' layout. The rates first, from his motions as edited for her above.
         for (const Inputs::Loop &l : in.loops)
         {
+            float rate = l.rate, his = 0.0f, hers = 0.0f;
+            if (l.match >= 0)
+                rate = static_cast<size_t>(l.match) < pl.size() && entryIs(pl[l.match], "MOT") && groundSpeed(pl[l.match].bytes, his) &&
+                               groundSpeed(l.mot, hers) && hers > 1e-6f && his > 1e-6f
+                           ? his / hers
+                           : 0.0f;
+            out.rates.push_back(rate);
+        }
+        for (size_t k = 0; k < in.loops.size(); ++k)
+        {
+            const Inputs::Loop &l = in.loops[k];
+            const bool append = l.slot == Inputs::Loop::kAppend;
             Bytes mot, seq;
-            if (l.slot + 1 < pl.size() && entryIs(pl[l.slot], "MOT") && entryIs(pl[l.slot + 1], "SEQ") && asLoop(l.mot, mot) &&
-                loopSeq(l.seq, r16(mot, 4), l.rate, seq))
+            const bool made = out.rates[k] > 0.0f && asLoop(l.mot, mot) && loopSeq(l.seq, r16(mot, 4), out.rates[k], seq) &&
+                              (append || (l.slot + 1 < pl.size() && entryIs(pl[l.slot], "MOT") && entryIs(pl[l.slot + 1], "SEQ")));
+            if (!made)
+                out.rates[k] = 0.0f;
+            if (append)
+                out.appended.push_back(made ? static_cast<uint32_t>(pl.size()) : 0u);
+            if (!made)
+                continue;
+            if (append)
+            {
+                Entry m, q;
+                std::memcpy(m.type, "MOT", 4);
+                std::memcpy(q.type, "SEQ", 4);
+                m.present = q.present = true;
+                m.bytes = std::move(mot);
+                q.bytes = std::move(seq);
+                pl.push_back(std::move(m));
+                pl.push_back(std::move(q));
+            }
+            else
             {
                 pl[l.slot].bytes = std::move(mot);
                 pl[l.slot + 1].bytes = std::move(seq);
-                ++out.loops;
             }
+            ++out.loops;
         }
 
         pl[0].bytes = writeTm3(texs);

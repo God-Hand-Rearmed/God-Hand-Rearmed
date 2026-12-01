@@ -6,8 +6,10 @@
 #include "kamite/function_hooks.h"
 #include "kamite/game_layout.h"
 #include "kamite/log.h"
+#include "kamite/mot_sample.h"
 #include "kamite/olivia_player_build.h"
 #include "kamite/paths.h"
+#include "runtime/ee_scheduler.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 
@@ -19,6 +21,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <string>
 
 namespace kamite::olivia_player
@@ -41,25 +44,34 @@ namespace kamite::olivia_player
         // Her taunts (K, Nov 30; Mixamo, tools/models/olivia_taunt.py): in place of Gene's pl00 139 and 551.
         constexpr const char *kTaunts[2] = {"threatening", "loser"};
         // Her own loops (K, Dec 1; claude/olivia-locomotion.md): women's motions off the disc in Gene's pl00 slots (the
-        // slot's SEQ after it). Each source MOT is checked by its FNV-1a (offset to the next entry): another disc keeps his.
-        // Ground speed = the root travel x his pace (walk / run 1.3, run 1.6 unleashed or after a dash, back-pedal 1.5)
-        // x `rate`.
+        // slot's SEQ after it), or added after his entries (her critical health loops, picked by motionStart below). Each
+        // source MOT is checked by its FNV-1a (offset to the next entry): another disc keeps his. Ground speed = the root
+        // travel x his pace (walk / run 1.3, run 1.6 unleashed or after a dash, back-pedal 1.5) x a rate; with `match`
+        // the rate that moves her as Gene's pl00 `match` moves on her (his speeds at her height, K's pick; he never slows
+        // down when hurt, so neither does she).
+        constexpr size_t kAppend = Inputs::Loop::kAppend;
         struct LoopPick
         {
             size_t slot;
             const char *file;
             uint32_t entry, hash;
-            float rate;
+            int match;
         };
         constexpr LoopPick kLoops[] = {
-            {9, "em/em00.dat", 1065, 0x76CF65C9u, 1.0f},     // idle: the women's (also on the Techniques screen)
-            {167, "em/em52.dat", 2362, 0x4520AB56u, 1.0f},   // idle at a full Tension gauge: Shannon's
-            {169, "em/em00.dat", 1065, 0x76CF65C9u, 1.0f},   // idle unleashed: the women's (K: for now)
-            {21, "em/em00.dat", 1067, 0xE1B6696Du, 1.0f},    // walk: 2.03 m/s
-            {25, "em/em00.dat", 1071, 0x52836B1Cu, 1.21485f}, // run: 6.9 m/s (K; 4.369 m/s own), 8.5 at pace 1.6
-            {428, "em/em00.dat", 1071, 0x52836B1Cu, 1.21485f}, // the run after a dash
-            {23, "em/em00.dat", 1069, 0x99EF4D37u, 1.24235f}, // back-pedal: the women's back-walk, 2.42 m/s (K; 1.299 own)
+            {9, "em/em00.dat", 1065, 0x76CF65C9u, -1},   // idle: the women's (also on the Techniques screen)
+            {167, "em/em52.dat", 2362, 0x4520AB56u, -1}, // idle at a full Tension gauge: Shannon's
+            {169, "em/em00.dat", 1065, 0x76CF65C9u, -1}, // idle unleashed: the women's (K: for now)
+            {21, "em/em00.dat", 1067, 0xE1B6696Du, 21},  // walk
+            {25, "em/em00.dat", 1071, 0x52836B1Cu, 25},  // run
+            {428, "em/em00.dat", 1071, 0x52836B1Cu, 25}, // the run after a dash
+            {23, "em/em00.dat", 1069, 0x99EF4D37u, 23},  // back-pedal: the women's back-walk
+            // At critical health (the red corners), in this order (kHurt):
+            {kAppend, "em/ema3.dat", 45, 0x9BF2A8DEu, 21}, // walk: the masked dancer's jog
+            {kAppend, "em/ema3.dat", 15, 0x15EC326Eu, 25}, // run: her second run
+            {kAppend, "em/ema5.dat", 29, 0xD670DF68u, -1}, // idle: the casino women's second idle (K: for now)
         };
+        // The entries her critical health loops got (Built::appended: walk, run, idle; 0: not made).
+        uint32_t g_hurt[3] = {};
 
         uint32_t fnv(const std::vector<uint8_t> &bytes)
         {
@@ -170,15 +182,266 @@ namespace kamite::olivia_player
         // (mode 0 phase 0, func_0010BE18, a0 = the player) picks at step 0 (+0x2F6 == 0) by +0x2F7: 0 rolls irand & 1 for
         // a fidget, 2 forces one, 1 keeps the state's base idle (normal 9, full gauge 167, unleashed 169; ELF 0x10BE9C..
         // 0x10C030). So at step 0 +0x2F7 becomes 1. A weapon or a carried object still picks its own (it sets 3 after).
-        constexpr uint32_t kIdlePhase = 0x0010BE18u, kStep = 0x2F6u, kSub = 0x2F7u;
-        void baseIdleOnly(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        constexpr uint32_t kIdlePhase = 0x0010BE18u, kWalkPhase = 0x0010C300u, kRunPhase = 0x0010C5A8u, kStep = 0x2F6u,
+                           kSub = 0x2F7u;
+        void baseIdleOnly(uint8_t *rdram, uint32_t player)
         {
-            const uint32_t player = GPR_U32(ctx, 4);
-            if (!inRam(player, kSub + 1u))
-                return;
             uint8_t *step = rdram + ((player + kStep) & PS2_RAM_MASK), *sub = rdram + ((player + kSub) & PS2_RAM_MASK);
             if (*step == 0u)
                 *sub = 1u;
+        }
+
+        // ---- Critical health (K, Dec 1): her hurt walk / run / idle while the HUD shows the red corners. That test is
+        // cCockPlBar's trans (0x143420..0x143458: one more layer when cCoreSave_getVital / getVitalMax < 0.2f; the save
+        // *(0x569B70), vital +0x84, max +0x80, 100 each without it). Gene's walk / run / idle never look at health, so:
+        // - motionStart (func_002A8578's entry: a0 the object, a1 / a2 the MOT / SEQ, a3 the blend, f12 the start frame;
+        //   the walk / run / idle start their loops through it) swaps her loop for the state's own;
+        // - stateFlip (the idle / walk / run phases' entry) restarts the loop through func_002A8578 when the state
+        //   changes mid-loop (a health pickup, damage without a hit state), not by the phase's step 0 (the run's also
+        //   clears the locked target +0x640, func_00124E58);
+        // - every switch between her walks and runs starts the new loop where her stride is in the old one (K, Dec 1: all
+        //   hers; Gene's stay the game's: frame 0), still with the game's blend.
+        constexpr uint32_t kMotionStart = 0x002A8578u, kSave = 0x00569B70u, kVital = 0x84u, kVitalMax = 0x80u;
+        constexpr uint32_t kPack = 0x304u, kMotion = 0x428u, kClock = 0x430u;
+        constexpr float kRedCorners = 0.2f;
+        bool critical(const uint8_t *rdram)
+        {
+            const uint32_t save = rd32(rdram, kSave);
+            if (save == 0u || !inRam(save, kVital + 4u))
+                return false;
+            const int32_t vital = static_cast<int32_t>(rd32(rdram, save + kVital)), max = static_cast<int32_t>(rd32(rdram, save + kVitalMax));
+            return max != 0 && static_cast<float>(vital) / static_cast<float>(max) < kRedCorners;
+        }
+        uint32_t playerObj(const uint8_t *rdram) { return rd32(rdram, game::GameWork::address(game::GameWork::kPlayerObj)); }
+        // Entry i of the player's motion pack (+0x304: u32 count, u32 offsets); 0 if it isn't there.
+        uint32_t packEntry(const uint8_t *rdram, uint32_t pack, uint32_t i)
+        {
+            if (i == 0u || !inRam(pack, 8u) || i >= rd32(rdram, pack) || !inRam(pack + 4u + 4u * i, 4u))
+                return 0u;
+            const uint32_t o = rd32(rdram, pack + 4u + 4u * i);
+            return o ? pack + o : 0u;
+        }
+        enum class Kind
+        {
+            None,
+            Idle,
+            Walk,
+            Run,
+        };
+        struct Slot
+        {
+            uint32_t entry = 0u;
+            Kind kind = Kind::None;
+            bool hurt = false;
+        };
+        // Which of her swappable loops `motion` is.
+        Slot slotOf(const uint8_t *rdram, uint32_t pack, uint32_t motion)
+        {
+            const struct
+            {
+                uint32_t entry;
+                Kind kind;
+                bool hurt;
+            } kSlots[] = {{9u, Kind::Idle, false}, {21u, Kind::Walk, false}, {25u, Kind::Run, false}, {428u, Kind::Run, false},
+                          {g_hurt[0], Kind::Walk, true}, {g_hurt[1], Kind::Run, true}, {g_hurt[2], Kind::Idle, true}};
+            if (motion == 0u)
+                return {};
+            for (const auto &s : kSlots)
+                if (s.entry && packEntry(rdram, pack, s.entry) == motion)
+                    return {s.entry, s.kind, s.hurt};
+            return {};
+        }
+        // The entry for the state: `from` when it fits, else the same kind hurt or not (the run after a dash comes back
+        // as the run: they're the same loop for her).
+        uint32_t entryFor(const Slot &from, bool hurt)
+        {
+            const uint32_t injured = g_hurt[from.kind == Kind::Idle ? 2 : from.kind == Kind::Walk ? 0 : 1];
+            if (hurt == from.hurt || (hurt && !injured))
+                return from.entry;
+            return hurt ? injured : from.kind == Kind::Idle ? 9u : from.kind == Kind::Walk ? 21u : 25u;
+        }
+
+        // A loop's gait: where foot targets 20 / 24 land (a target 2 cm over its lowest after 5 cm up, quarter frames),
+        // alternating; the stride's phase is 0 at a 20 touchdown, 0.5 at a 24 one, linear between.
+        struct Gait
+        {
+            uint32_t motion = 0u, frames = 0u;
+            float loop = 0.0f;
+            std::vector<std::pair<float, int>> marks; // (frame, foot 0 = 20 / 1 = 24), by frame
+            bool ok = false;
+        };
+        Gait g_gaits[8];
+        size_t g_nextGait = 0;
+        const Gait &gaitOf(const uint8_t *rdram, uint32_t motion)
+        {
+            const uint8_t *m = rdram + (motion & PS2_RAM_MASK);
+            const size_t size = PS2_RDRAM_SIZE - (motion & PS2_RAM_MASK);
+            const uint32_t frames = mot_sample::valid(m, size) ? mot_sample::frames(m) : 0u;
+            for (const Gait &g : g_gaits)
+                if (g.motion == motion && g.frames == frames)
+                    return g;
+            Gait &g = g_gaits[g_nextGait++ % std::size(g_gaits)];
+            g = Gait{};
+            g.motion = motion;
+            g.frames = frames;
+            if (frames < 3u)
+                return g;
+            g.loop = static_cast<float>(frames - 1u);
+            const int n = static_cast<int>(4u * (frames - 1u));
+            for (int foot = 0; foot < 2; ++foot)
+            {
+                std::vector<float> y(static_cast<size_t>(n));
+                for (int k = 0; k < n; ++k)
+                    if (!mot_sample::sample(m, size, foot ? 24u : 20u, 1u, static_cast<float>(k) / 4.0f, y[static_cast<size_t>(k)]))
+                        return g;
+                const float lo = *std::min_element(y.begin(), y.end());
+                bool up = false;
+                for (int k = 0; k < 2 * n; ++k) // the first lap only sets `up`
+                {
+                    const float v = y[static_cast<size_t>(k % n)];
+                    if (v > lo + 0.05f)
+                        up = true;
+                    else if (up && v < lo + 0.02f)
+                    {
+                        up = false;
+                        if (k >= n)
+                            g.marks.emplace_back(static_cast<float>(k - n) / 4.0f, foot);
+                    }
+                }
+            }
+            std::sort(g.marks.begin(), g.marks.end());
+            g.ok = g.marks.size() >= 2u && g.marks.size() % 2u == 0u;
+            for (size_t i = 0; g.ok && i < g.marks.size(); ++i)
+                g.ok = g.marks[i].second != g.marks[(i + 1) % g.marks.size()].second;
+            return g;
+        }
+        // The stride's phase (0..1) at frame t.
+        float phaseAt(const Gait &g, float t)
+        {
+            const size_t n = g.marks.size();
+            size_t i = n - 1;
+            for (size_t k = 0; k < n; ++k)
+                if (g.marks[k].first <= t)
+                    i = k;
+            const float t0 = g.marks[i].first;
+            float t1 = g.marks[(i + 1) % n].first, at = t;
+            if (i + 1 == n)
+                t1 += g.loop;
+            if (at < t0)
+                at += g.loop;
+            const float u = t1 > t0 ? (at - t0) / (t1 - t0) : 0.0f;
+            return std::fmod(0.5f * static_cast<float>(g.marks[i].second) + 0.5f * u, 1.0f);
+        }
+        // The first frame of the loop at that phase.
+        float frameAt(const Gait &g, float phase)
+        {
+            const size_t n = g.marks.size();
+            for (size_t i = 0; i < n; ++i)
+            {
+                const float q = 0.5f * static_cast<float>(g.marks[i].second);
+                if (phase < q || phase >= q + 0.5f)
+                    continue;
+                const float t0 = g.marks[i].first, t1 = g.marks[(i + 1) % n].first + (i + 1 == n ? g.loop : 0.0f);
+                return std::fmod(t0 + (phase - q) / 0.5f * (t1 - t0), g.loop);
+            }
+            return 0.0f;
+        }
+
+        void motionStart(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            const uint32_t obj = GPR_U32(ctx, 4);
+            if (obj == 0u || obj != playerObj(rdram) || !inRam(obj, kClock + 4u))
+                return;
+            const uint32_t pack = rd32(rdram, obj + kPack);
+            const Slot from = slotOf(rdram, pack, GPR_U32(ctx, 5));
+            if (from.kind == Kind::None)
+                return;
+            const uint32_t want = entryFor(from, critical(rdram));
+            uint32_t mot = GPR_U32(ctx, 5);
+            if (want != from.entry)
+            {
+                const uint32_t m = packEntry(rdram, pack, want), q = packEntry(rdram, pack, want + 1u);
+                if (!m || !q)
+                    return;
+                SET_GPR_U32(ctx, 5, m);
+                SET_GPR_U32(ctx, 6, q);
+                mot = m;
+            }
+            // From one of her walks / runs into another: where her stride is.
+            const uint32_t now = rd32(rdram, obj + kMotion);
+            const Slot was = slotOf(rdram, pack, now);
+            if (from.kind == Kind::Idle || was.kind == Kind::None || was.kind == Kind::Idle || now == mot || ctx->f[12] != 0.0f)
+                return;
+            const Gait &a = gaitOf(rdram, now);
+            if (!a.ok)
+                return;
+            float clock;
+            std::memcpy(&clock, rdram + ((obj + kClock) & PS2_RAM_MASK), 4);
+            const float phase = phaseAt(a, std::fmod(std::max(clock, 0.0f), a.loop));
+            const Gait &b = gaitOf(rdram, mot);
+            if (b.ok)
+                ctx->f[12] = frameAt(b, phase);
+        }
+
+        // func_002A8578 run on a copy of the registers (buck_breaker / frame_patches' callGuest).
+        void restartLoop(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t obj, uint32_t mot, uint32_t seq)
+        {
+            if (!runtime || !runtime->hasFunction(kMotionStart))
+                return;
+            PS2Runtime::RecompiledFunction fn = runtime->lookupFunction(kMotionStart);
+            if (!fn)
+                return;
+            const R5900Context saved = *ctx;
+            SET_GPR_U32(ctx, 4, obj);
+            SET_GPR_U32(ctx, 5, mot);
+            SET_GPR_U32(ctx, 6, seq);
+            SET_GPR_U32(ctx, 7, 10u); // the blend the walk / run / idle start theirs with
+            SET_GPR_U32(ctx, 8, 0u);
+            SET_GPR_U32(ctx, 9, 0u);
+            ctx->f[12] = 0.0f;        // motionStart puts a walk / run where the stride is
+            ctx->pc = kMotionStart;   // a hooked function finds its hook by the pc (game_options.cpp callGuest)
+            runtime->eeScheduler().beginHostCall();
+            fn(rdram, ctx, runtime);
+            runtime->eeScheduler().endHostCall();
+            *ctx = saved;
+        }
+
+        // The idle / walk / run phases' entry (a0 = the player): mid-loop (+0x2F6 past step 0), her loop for the state.
+        void stateFlip(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t obj = GPR_U32(ctx, 4);
+            if (obj == 0u || obj != playerObj(rdram) || !inRam(obj, kClock + 4u))
+                return;
+            if (rdram[(obj + kStep) & PS2_RAM_MASK] == 0u || !(g_hurt[0] | g_hurt[1] | g_hurt[2]))
+                return;
+            const uint32_t pack = rd32(rdram, obj + kPack), now = rd32(rdram, obj + kMotion);
+            const Slot is = slotOf(rdram, pack, now);
+            if (is.kind == Kind::None)
+                return;
+            const uint32_t want = entryFor(is, critical(rdram));
+            if (want == is.entry)
+                return;
+            const uint32_t m = packEntry(rdram, pack, want), q = packEntry(rdram, pack, want + 1u);
+            if (m && q)
+                restartLoop(rdram, ctx, runtime, obj, m, q);
+        }
+        void idleEntry(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t obj = GPR_U32(ctx, 4);
+            if (obj == 0u || obj != playerObj(rdram) || !inRam(obj, kClock + 4u))
+                return;
+            baseIdleOnly(rdram, obj);
+            stateFlip(rdram, ctx, runtime);
+        }
+
+        // "21 x1.04, ..." for the log: each matched loop's rate (0: not made).
+        std::string rateText(const Built &built)
+        {
+            std::ostringstream o;
+            for (size_t k = 0; k < std::size(kLoops) && k < built.rates.size(); ++k)
+                if (kLoops[k].match >= 0)
+                    o << (o.tellp() > 0 ? ", " : "") << kLoops[k].file + 3 << " #" << kLoops[k].entry << " x" << built.rates[k];
+            return o.str();
         }
     }
 
@@ -211,12 +474,13 @@ namespace kamite::olivia_player
         {
             Inputs::Loop loop;
             loop.slot = pick.slot;
-            loop.rate = pick.rate;
-            if (readPair(pick.file, pick.entry, loop.mot, loop.seq) && fnv(loop.mot) == pick.hash)
-                in.loops.push_back(std::move(loop));
-            else
-                KM_WARN(Boot, "olivia: " << pick.file << " #" << pick.entry << " is not the one her loop expects; Gene's pl00 #"
-                                         << pick.slot << " stays");
+            loop.match = pick.match;
+            if (!readPair(pick.file, pick.entry, loop.mot, loop.seq) || fnv(loop.mot) != pick.hash)
+            {
+                KM_WARN(Boot, "olivia: " << pick.file << " #" << pick.entry << " is not the one her loop expects; left out");
+                loop.mot.clear(); // kept, so the critical health loops keep their order (an empty one isn't made)
+            }
+            in.loops.push_back(std::move(loop));
         }
         if (!readDisc("pl/pl00.dat", in.pl00) || !readDisc("em/ema0.dat", in.ema0) ||
             (in.costume == Costume::Bunny && !readDisc("el/elf4.dat", in.elf4)))
@@ -250,15 +514,22 @@ namespace kamite::olivia_player
         g_ratio = built.ratio;
         g_active = true;
         FunctionHooks::instance().observeEntry(kGetMeshPtr, "olivia_coat", &hideCoatNodes);
+        for (size_t k = 0; k < built.appended.size() && k < std::size(g_hurt); ++k)
+            g_hurt[k] = built.appended[k];
         if (built.loops > 0)
-            FunctionHooks::instance().observeEntry(kIdlePhase, "olivia_idle", &baseIdleOnly);
+        {
+            FunctionHooks::instance().observeEntry(kIdlePhase, "olivia_idle", &idleEntry);
+            FunctionHooks::instance().observeEntry(kWalkPhase, "olivia_walk", &stateFlip);
+            FunctionHooks::instance().observeEntry(kRunPhase, "olivia_run", &stateFlip);
+            FunctionHooks::instance().observeEntry(kMotionStart, "olivia_motion", &motionStart);
+        }
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
         KM_INFO(Boot, "olivia: playing as Olivia (" << (in.costume == Costume::Bunny ? "bunny suit" : "dress") << "; " << built.nodes
                                                    << " nodes, " << built.body.size() << " bytes, textures " << built.textureBytes / 1024u
                                                    << " KB; her height / Gene's " << built.ratio << ", hips " << built.hipDy << " m, ankles "
                                                    << built.ankleDy << " m; " << built.channels << " channels in " << built.motions
                                                    << " motions; " << built.skinColours << " skin colours; " << built.spreadHands << " spread hands; " << built.lHands << " L hands; " << built.taunts << " of 2 taunts; " << built.loops << " of "
-                                                   << std::size(kLoops) << " loops; " << bodies << " body and "
+                                                   << std::size(kLoops) << " loops (" << rateText(built) << "); " << bodies << " body and "
                                                    << coats << " coat files; Money / Cash "
                                                    << ((in.costume == Costume::Bunny ? in.elf4Md : in.ema0Md).empty() ? "off (no rebuilt body)" : "on") << "; " << ms << " ms)");
     }
