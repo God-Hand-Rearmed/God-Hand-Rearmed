@@ -237,7 +237,7 @@ namespace kamite::olivia_player
         // - every switch between her walks and runs starts the new loop where her stride is in the old one (K, Dec 1: all
         //   hers; Gene's stay the game's: frame 0), still with the game's blend.
         constexpr uint32_t kMotionStart = 0x002A8578u, kSave = 0x00569B70u, kVital = 0x84u, kVitalMax = 0x80u;
-        constexpr uint32_t kPack = 0x304u, kMotion = 0x428u, kClock = 0x430u;
+        constexpr uint32_t kPack = 0x304u, kMotion = 0x428u, kClock = 0x430u, kFidgetBlend = 20u;
         constexpr float kRedCorners = 0.2f;
         bool critical(const uint8_t *rdram)
         {
@@ -416,6 +416,10 @@ namespace kamite::olivia_player
             const Slot from = slotOf(rdram, pack, GPR_U32(ctx, 5));
             if (from.kind == Kind::None)
                 return;
+            // Her fidgets blend in and out over 20 frames (K, Dec 1), the game's 10 elsewhere.
+            const Slot playing = slotOf(rdram, pack, rd32(rdram, obj + kMotion));
+            if (from.kind == Kind::Fidget || (from.kind == Kind::Idle && playing.kind == Kind::Fidget))
+                SET_GPR_U32(ctx, 7, kFidgetBlend);
             const uint32_t want = entryFor(from, critical(rdram));
             uint32_t mot = GPR_U32(ctx, 5);
             if (want != from.entry)

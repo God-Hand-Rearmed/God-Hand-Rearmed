@@ -3,11 +3,14 @@ laid out like Gene's taunts (pl00 139 / 551: the same bones and channels) + its 
 place of his (resources/olivia/*.mot / *.seq; claude/later.md "Olivia's taunts", claude/olivia-locomotion.md).
 
     python -I tools/models/olivia_taunt.py <clip.fbx> <extracted em/ema0.dat> <out.mot> <out.seq>
-        [--kind taunt|fidget|loop] [--voice <sound id> --voice-frame <frame>] [--upright] [--tolerance 0.004]
-        [--report <hands.txt>]
+        [--kind taunt|fidget|loop] [--voice <sound id> --voice-frame <frame>] [--upright] [--trim <a>:<b>]
+        [--stance <extracted em/em00.dat>] [--slide] [--tolerance 0.004] [--report <hands.txt>]
 
 --kind taunt (the default): the taunt's windows below. fidget: a one-off in the idle (Gene's pl00 173 slot): no windows,
 only the hands and footsteps. loop: as fidget, the MOT flagged as a loop (her hurt idle; the clip must loop seamlessly).
+--trim a:b keeps the clip's frames a..b (at 30 FPS): a fidget without the clip's still pose at its ends (K, Dec 1).
+--stance: her legs step from her idle's stance into the clip's at its start and back at its end (stance_steps).
+--slide: a foot that lifts slides instead, slower (slide_steps). Toes stay on the floor where the clip's are.
 resources/olivia: threatening (--voice 230 --voice-frame 24 --upright), loser (--voice 218 --voice-frame 19),
 crazy_gesture (taunt, no voice), look_around / injured_fidget (fidget), injured_idle (loop).
 
@@ -39,6 +42,7 @@ TARGET_DROP = 0.091     # Gene's motions: a planted foot target at y 0.044 with 
 ANGER = (50, 51)        # both of Gene's taunts
 CANCEL = 15             # bit 0x20 from here, as both of his
 FOOTSTEP = 70           # Gene's walk / run / taunt footstep sound
+TOE_GROUNDED = 0.015    # a clip's toe joint within 1.5 cm (her size) of its rest height: on the floor
 # Hand shape bits (+0x3AC, func_001236E8): right 0x4000 = 1, 0x1000 = 2; left 0x8000 = 1, 0x2000 = 2.
 HAND_BITS = {('R', 1): 0x4000, ('R', 3): 0x5000, ('L', 1): 0x8000, ('L', 3): 0xA000}
 # Gene's taunt channels (pl00 139 / 551): rotations (x, y, z or x only), translations; bones 18 / 22 carry flag 1.
@@ -89,6 +93,7 @@ def retarget(names, bind, mats, fps, bones, RB):
     ankle_src = (A @ bind[K[M_ + 'RightFoot']][:3, 3])[1] * s
     lift = RB[20][1] - ankle_src                              # the clip's rest ankle onto hers
     hip_o = (RB[18] + RB[22]) / 2
+    toe_rest = {n: (A @ bind[K[M_ + n]][:3, 3])[1] for n in ('RightToeBase', 'LeftToeBase')}
     out = []
     for f in frames:
         W = {0: np.eye(3), 17: D(f, 'Hips'), 1: D(f, 'Spine1'), 2: D(f, 'Spine2'), 3: D(f, 'Neck'), 4: D(f, 'Head'),
@@ -117,6 +122,13 @@ def retarget(names, bind, mats, fps, bones, RB):
         ank = {20: s * P(f, 'RightFoot'), 24: s * P(f, 'LeftFoot')}
         for k in ank:
             ank[k][1] += lift
+        # Toes on the floor where the clip's are (K, Dec 1: her left foot floated in Injured Idle, on its toes in the
+        # clip): her ankle lowered until her toe joint is at its rest height, her foot keeping the clip's turn.
+        for k, toe, name in ((20, 21, 'RightToeBase'), (24, 25, 'LeftToeBase')):
+            if s * (P(f, name)[1] - toe_rest[name]) < TOE_GROUNDED:
+                drop = (ank[k] + W[k] @ (RB[toe] - RB[k]))[1] - RB[toe][1]
+                if drop > 0.0:
+                    ank[k][1] -= drop
         out.append(dict(E=E, hips=hips, ank=ank))
     # her hips start over the origin (x / z): the blend from her idle doesn't slide her
     o = out[0]['hips'].copy(); o[1] = 0.0
@@ -156,6 +168,104 @@ def upright(seq, RB):
         for k in fr['ank']:
             fr['ank'][k][0] -= piv[0]
     return theta
+
+
+STEP_FRAMES = 15        # --stance: the step at each end, 0.5 s
+WOMEN_IDLE = 1065       # her idle (em00): the women's
+
+
+def idle_stance(em00):
+    """Her idle's frame 0 (em00 WOMEN_IDLE): the feet (ankles on this tool's terms, their model-space turn) and the
+    hips' height: the stance the game blends her from and back to."""
+    M = Mot(dat_read(open(em00, 'rb').read())[WOMEN_IDLE][1])
+    ch = {(r.bone, r.component): r for r in M.records if not r.sentinel}
+    g = lambda b, c: ch[(b, c)].sample(0) if (b, c) in ch else 0.0
+    ank = {k: np.array([g(k, 0), g(k, 1) + TARGET_DROP, g(k, 2)]) for k in (20, 24)}
+    turn = {k: np.array([g(k, 3 + c) for c in range(3)]) for k in (20, 24)}
+    return ank, turn, g(0, 1)
+
+
+def ease(u):
+    u = min(max(u, 0.0), 1.0)
+    return u * u * (3.0 - 2.0 * u)
+
+
+def blend_turn(a, b, w):
+    """Euler 'xyz' a -> b by w (a slerp)."""
+    return Slerp([0, 1], Rot.from_euler('xyz', [a, b]))(w).as_euler('xyz')
+
+
+def stance_steps(seq, stance, k=STEP_FRAMES):
+    """--stance (K, Dec 1: her legs snapped from her idle into the clip's stance and back in the game's 1/3 s blend; her
+    idle is the women's wide fighting stance, the clips stand feet together): the first / last k frames step her legs
+    from her idle's stance into the clip's and back. A foot that moves more than 3 cm lifts on an arc (up to 6 cm), the
+    right foot (20) first, the left (24) after it, half overlapped; the feet's turn slerped, the hips' height eased; the
+    upper body is the clip's throughout, the clip's own feet taking over at the step's end."""
+    ank0, turn0, hips_y = stance
+    n = len(seq)
+    if n < 2 * k + 2:
+        return
+    windows = {20: (0.0, 0.6), 24: (0.4, 1.0)}
+    for end in (False, True):
+        frames = [n - 1 - i for i in range(k)] if end else list(range(k))
+        b = seq[n - 1 - k] if end else seq[k]                 # the clip's stance where the step hands over
+        for i, f in enumerate(frames):
+            u = i / float(k)                                  # 0: her idle's stance, 1: the clip's
+            fr = seq[f]
+            fr['hips'][1] = hips_y + (fr['hips'][1] - hips_y) * ease(u)
+            for foot, (lo, hi) in windows.items():
+                w_lin = min(max((u - lo) / (hi - lo), 0.0), 1.0)
+                w = ease(w_lin)
+                dist = float(np.linalg.norm((b['ank'][foot] - ank0[foot])[[0, 2]]))
+                lift = min(0.06, 0.15 * dist) if dist > 0.03 else 0.0
+                p = ank0[foot] + (fr['ank'][foot] - ank0[foot]) * w
+                p[1] += lift * math.sin(math.pi * w_lin)
+                fr['ank'][foot] = p
+                fr['E'][foot] = blend_turn(turn0[foot], fr['E'][foot], w)
+
+
+def slide_steps(seq, loop, rise=0.02, near=15, slow=2.5, least=12):
+    """--slide (K, Dec 1, the hurt idle: "awkward lifting of the leg that can just be removed and replaced with a slower
+    sliding of the leg instead"; the toe sprang as the foot came down): where a foot lifts (its target more than 2 cm
+    over its lowest within +-15 frames), it slides instead, flat, over 2.5x the lift's time (at least 12 frames each
+    side of it): position, height, its turn and its toe's eased from the frame before to the frame after."""
+    n = len(seq)
+    at = (lambda i: i % n) if loop else (lambda i: min(max(i, 0), n - 1))
+    for foot, toe in ((20, 21), (24, 25)):
+        y = np.array([fr['ank'][foot][1] for fr in seq])
+        lifted = [y[i] - min(y[at(j)] for j in range(i - near, i + near + 1)) > rise for i in range(n)]
+        runs, i = [], 0
+        while i < n:
+            if lifted[i]:
+                j = i
+                while j + 1 < n and lifted[j + 1]:
+                    j += 1
+                runs.append((i, j))
+                i = j + 1
+            else:
+                i += 1
+        spans = []
+        for a, b in runs:
+            c, half = (a + b) / 2.0, max(slow * (b - a + 1) / 2.0, (b - a + 1) / 2.0 + least)
+            spans.append([int(math.floor(c - half)), int(math.ceil(c + half))])
+        spans.sort()
+        merged = []
+        for sp in spans:
+            if merged and sp[0] <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], sp[1])
+            else:
+                merged.append(sp)
+        orig = [dict(ank=fr['ank'][foot].copy(), E=fr['E'][foot].copy(), T=fr['E'][toe].copy()) for fr in seq]
+        for a, b in merged:
+            if not loop:
+                a, b = max(a, 0), min(b, n - 1)
+            A, B = orig[at(a)], orig[at(b)]
+            for f in range(a + 1, b):
+                w = ease((f - a) / float(b - a))
+                fr = seq[at(f)]
+                fr['ank'][foot] = A['ank'] + (B['ank'] - A['ank']) * w
+                fr['E'][foot] = blend_turn(A['E'], B['E'], w)
+                fr['E'][toe] = A['T'] + (B['T'] - A['T']) * w
 
 
 def build_mot(seq, tol, loop=0):
@@ -239,12 +349,25 @@ def main(argv):
     up = '--upright' in args
     if up:
         args.remove('--upright')
+    slide = '--slide' in args
+    if slide:
+        args.remove('--slide')
+    stance = opt('--stance', None)
+    trim = opt('--trim', None)
     clip, ema0, out_mot, out_seq = args[:4]
     names, bind, mats, fps = dump(os.path.abspath(clip))
+    if trim:                                                  # frames a..b at 30 FPS, both kept
+        a, b = (int(x) for x in trim.split(':'))
+        step = max(1, int(round(fps / 30.0)))
+        mats = mats[a * step:b * step + 1]
     bones, RB = her_skeleton(ema0)
     seq, frames, s = retarget(names, bind, mats, fps, bones, RB)
     lean0 = math.degrees(float(lean(seq, RB).mean()))
     theta = upright(seq, RB) if up else 0.0
+    if slide:
+        slide_steps(seq, kind == 'loop')
+    if stance:
+        stance_steps(seq, idle_stance(stance))
     mot = build_mot(seq, tol, 1 if kind == 'loop' else 0)
     Mot(mot)
     n = len(seq)
