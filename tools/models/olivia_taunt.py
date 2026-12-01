@@ -9,8 +9,7 @@ place of his (resources/olivia/*.mot / *.seq; claude/later.md "Olivia's taunts",
 --kind taunt (the default): the taunt's windows below. fidget: a one-off in the idle (Gene's pl00 173 slot): no windows,
 only the hands and footsteps. loop: as fidget, the MOT flagged as a loop (her hurt idle; the clip must loop seamlessly).
 resources/olivia: threatening (--voice 230 --voice-frame 24 --upright), loser (--voice 218 --voice-frame 19),
-crazy_gesture (taunt, no voice), look_around / injured_fidget (fidget), injured_idle (loop); Mixamo clips of the same
-names (Threatening, Loser, Taunt - Crazy Gesture, Fidget - Look Around, Injured Idle - Fidget, Injured Idle).
+crazy_gesture (taunt, no voice), look_around / injured_fidget (fidget), injured_idle (loop).
 
 Needs Blender's Python module (pip install bpy), numpy and scipy. The retarget is the one K saw in the previews (Nov
 30): each bone's world rotation relative to the clip's rest (both T-poses) carried over, her own bone lengths, the

@@ -43,7 +43,7 @@ namespace kamite::olivia_player
         // from it (K, Nov 30: her taunts; was her fist).
         constexpr float kSkin = 0.65f;
         constexpr int kHand2 = 2, kHand3 = 2;
-        // Her taunts (K, Nov 30; Mixamo, tools/models/olivia_taunt.py): in place of Gene's pl00 139 and 551.
+        // Her taunts (K, Nov 30; tools/models/olivia_taunt.py): in place of Gene's pl00 139 and 551.
         constexpr const char *kTaunts[2] = {"threatening", "loser"};
         // Her own loops (K, Dec 1; claude/olivia-locomotion.md): women's motions off the disc in Gene's pl00 slots (the
         // slot's SEQ after it), or added after his entries (her critical health loops, picked by motionStart below). Each
@@ -71,7 +71,7 @@ namespace kamite::olivia_player
             {kAppend, "em/ema3.dat", 45, 0x9BF2A8DEu, 21}, // walk: the masked dancer's jog
             {kAppend, "em/ema3.dat", 15, 0x15EC326Eu, 25}, // run: her second run
         };
-        // Her own motions (Mixamo; resources/olivia, tools/models/olivia_taunt.py; K, Dec 1), put in as they are: her fidget
+        // Her own motions (resources/olivia, tools/models/olivia_taunt.py; K, Dec 1), put in as they are: her fidget
         // in Gene's slot 173, and added after his entries her hurt idle and hurt fidget and a third taunt.
         enum class Role
         {
@@ -300,6 +300,14 @@ namespace kamite::olivia_player
         }
         bool walkOrRun(Kind k) { return k == Kind::Walk || k == Kind::Run; }
 
+        // The start motionStart put a walk / run at, for rootBase (below).
+        struct RootBase
+        {
+            uint32_t obj = 0u, motion = 0u;
+            float start = 0.0f;
+        };
+        RootBase g_rootBase;
+
         // A loop's gait: where foot targets 20 / 24 land (a target 2 cm over its lowest after 5 cm up, quarter frames),
         // alternating; the stride's phase is 0 at a 20 touchdown, 0.5 at a 24 one, linear between.
         struct Gait
@@ -431,8 +439,40 @@ namespace kamite::olivia_player
             std::memcpy(&clock, rdram + ((obj + kClock) & PS2_RAM_MASK), 4);
             const float phase = phaseAt(a, std::fmod(std::max(clock, 0.0f), a.loop));
             const Gait &b = gaitOf(rdram, mot);
-            if (b.ok)
-                ctx->f[12] = frameAt(b, phase);
+            if (!b.ok)
+                return;
+            ctx->f[12] = frameAt(b, phase);
+            g_rootBase = {obj, mot, ctx->f[12]};
+        }
+
+        // A loop started mid-way moves its root delta's base with it (K, Dec 1: she teleported forward at walk <-> run;
+        // the lesson of Strafing Tiger's 42b74d3): moveMotion's delta is the pose's root +0x310 less the last one
+        // +0x320, which setMotionInfo zeroes, so the first step went from frame 0 to the start in one frame. At
+        // moveMotion's entry (0x157C18, a0 the object), while the motion is still the one started and its clock still at
+        // the start: +0x320 = the root there (x negated in a mirrored motion, +0x434 bit 1).
+        constexpr uint32_t kMoveMotion = 0x00157C18u, kRootLast = 0x320u, kMotionFlags = 0x434u;
+        void rootBase(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            const RootBase r = g_rootBase;
+            if (r.obj == 0u || GPR_U32(ctx, 4) != r.obj)
+                return;
+            g_rootBase = {};
+            float clock;
+            std::memcpy(&clock, rdram + ((r.obj + kClock) & PS2_RAM_MASK), 4);
+            if (rd32(rdram, r.obj + kMotion) != r.motion || clock != r.start)
+                return;
+            uint16_t flags = 0;
+            std::memcpy(&flags, rdram + ((r.obj + kMotionFlags) & PS2_RAM_MASK), 2);
+            const uint8_t *m = rdram + (r.motion & PS2_RAM_MASK);
+            const size_t size = PS2_RDRAM_SIZE - (r.motion & PS2_RAM_MASK);
+            for (uint32_t c = 0; c < 3u; ++c)
+            {
+                float v = 0.0f;
+                mot_sample::sample(m, size, 255u, c, r.start, v);
+                if (c == 0u && ((flags >> 1) & 1u))
+                    v = -v;
+                std::memcpy(rdram + ((r.obj + kRootLast + 4u * c) & PS2_RAM_MASK), &v, 4);
+            }
         }
 
         // func_002A8578 run on a copy of the registers (buck_breaker / frame_patches' callGuest).
@@ -601,6 +641,7 @@ namespace kamite::olivia_player
             FunctionHooks::instance().observeEntry(kWalkPhase, "olivia_walk", &stateFlip);
             FunctionHooks::instance().observeEntry(kRunPhase, "olivia_run", &stateFlip);
             FunctionHooks::instance().observeEntry(kMotionStart, "olivia_motion", &motionStart);
+            FunctionHooks::instance().observeEntry(kMoveMotion, "olivia_root", &rootBase);
         }
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
         KM_INFO(Boot, "olivia: playing as Olivia (" << (in.costume == Costume::Bunny ? "bunny suit" : "dress") << "; " << built.nodes
