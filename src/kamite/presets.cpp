@@ -19,7 +19,7 @@ namespace kamite::presets
         {"CLASSIC", "Classic", "Clover's Vanilla Thrilla", "Cinetastic 30FPS, 4:3, Classic Camera & Controls, as handed by God.",
          13},
         {"REMASTERED", "Remastered", "Spitshine Edition",
-         "Smooth Sexy 60FPS, Widescreen, Modern Menu\nControls & nothing else changed from Classic.", 17},
+         "Classic modernized with smooth sexy 60fps\nwidescreen, modern menu controls & more.", 17}, // K, Dec 1
         {"REARMED", "Rearmed", "That's the Spice!",
          "New Controls & Camera, Moveset Presets,\nCombat & Cosmetic Additions, Same Difficulty.", 18},
         {"SLEAZY MODE", "Sleazy Mode", "...is Now Selectable!",
@@ -43,12 +43,15 @@ namespace kamite::presets
         constexpr Entry kTable[] = {
             {"Fps60", {"0", "1", "1", "1"}},
             {"ControlStyle", {"classic", "classic", "hold", "hold"}}, // Rearmed up: Modern: Hold (K, Nov 19; Toggle optional); Remastered Classic Brawler (K, Nov 28)
+            // The controller's Switching (a view over ControlStyle / HoldMode, so not in this table): its sub-options
+            // and HoldMode count only where the preset's own ControlStyle shows them (counts()).
             {"ModernAuto", {"1", "1", "1", "1"}},     // Toggle's Auto: no preset uses Toggle, so never counted
             {"ModernAutoHold", {"1", "1", "1", "1"}}, // the same [Game] ModernAuto key under Hold
             {"HoldMode", {"brawl", "brawl", "brawl", "brawl"}}, // Hold with Auto = Hold to Brawl (K, Nov 20)
             {"PadStrafingTiger", {"0", "0", "0", "0"}}, // no preset plays Strafing Tiger (the controller's: its data row)
-            {"KbmControlStyle", {"classic", "classic", "modern", "modern"}}, // Remastered Classic Brawler (K, Nov 28)
+            {"KbmControlStyle", {"classic", "classic", "tiger", "tiger"}}, // Remastered Classic Brawler (K, Nov 28); Rearmed up Strafing Tiger (K, Dec 1)
             {"KbmModernAuto", {"0", "0", "0", "0"}},
+            {"MenuButtons", {"classic", "western", "western", "western"}}, // Classic: the PS2's own (K, Dec 1)
             {"AspectRatio", {"4:3", "auto", "auto", "auto"}},
             {"CameraPreset", {"ps2", "wider", "action", "action"}},
             {"HudLayout", {"4:3", "16:9", "16:9", "16:9"}},
@@ -92,10 +95,22 @@ namespace kamite::presets
         }
 
         // Whether the preset's own values show this option (its parent's value; HUD Layout: a wide aspect).
-        bool counts(const settings::Setting &s, int preset)
+        bool countsIn(const settings::Setting &s, int preset)
         {
             if (std::strcmp(s.id, "HudLayout") == 0)
                 return !same(entryOf("AspectRatio")->value[preset], "4:3");
+            // The controller's Switching has no entry: derive it from the preset's ControlStyle (classic = none shown,
+            // modern = Toggle, hold = HoldMode's brawl / cam). HoldMode itself shows only under hold.
+            const char *style = entryOf("ControlStyle")->value[preset];
+            if (std::strcmp(s.id, "HoldMode") == 0)
+                return same(style, "hold");
+            if (s.parent && std::strcmp(s.parent, "Switching") == 0)
+            {
+                const char *switching = same(style, "classic")  ? ""
+                                        : same(style, "modern") ? "toggle"
+                                                                : entryOf("HoldMode")->value[preset];
+                return *switching && settings::parentValueIs(switching, s.parentValue);
+            }
             if (!s.parent)
                 return true;
             const Entry *parent = entryOf(s.parent);
@@ -121,6 +136,11 @@ namespace kamite::presets
 
     bool controls(const settings::Setting &setting) { return entryOf(setting.id) != nullptr; }
 
+    bool counts(const settings::Setting &setting, int preset)
+    {
+        return preset >= 0 && preset < kCount && controls(setting) && countsIn(setting, preset);
+    }
+
     int current(const IniFile &ini)
     {
         for (int preset = 0; preset < kCount; ++preset)
@@ -129,7 +149,7 @@ namespace kamite::presets
             for (const Entry &e : kTable)
             {
                 const settings::Setting *s = settings::find(e.id);
-                if (!s || !counts(*s, preset))
+                if (!s || !countsIn(*s, preset))
                     continue;
                 if (!matches(settings::value(ini, *s), e.value[preset]))
                 {
@@ -155,7 +175,7 @@ namespace kamite::presets
                 continue;
             // A hidden sub-option keeps the player's value (Classic leaves Modern: Auto as it was); HUD Layout is
             // written at 4:3 too (it shows again at a wider aspect).
-            if (s->parent && !counts(*s, preset))
+            if (s->parent && !countsIn(*s, preset))
                 continue;
             if (matches(settings::value(ini, *s), e.value[preset]))
                 continue;

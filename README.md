@@ -133,7 +133,7 @@ Too many choices? How about just one? Pick a preset and get to playing right awa
 | Preset | Tagline | What you get |
 | --- | --- | --- |
 | **Classic** | Clover's Vanilla Thrilla | Cinetastic 30FPS, 4:3, Classic Camera & Controls, as handed by God. |
-| **Remastered** | Spitshine Edition | Smooth Sexy 60FPS, Widescreen, Modern Menu Controls & nothing else changed from Classic. |
+| **Remastered** | Spitshine Edition | Classic modernized with smooth sexy 60fps widescreen, modern menu controls & more. |
 | **Rearmed** | That's the Spice! | New Controls & Camera, Moveset Presets, Combat & Cosmetic Additions, Same Difficulty. |
 | **Sleazy Mode** | ...is Now Selectable! | For fun, everything GHR has to offer! Expanded combat options, but it makes the game easier... |
 <!-- END GENERATED: presets -->
@@ -344,8 +344,8 @@ Every option, with the same help text you'll see in the launcher and in game.
 **Misqué & Risqué**
 
 - **Better Shop & Casino Poses:** Give the shop and casino people better poses. Not sure what else you were expecting... (F2 > NPCs sets the poses) `Rearmed+`
-- **Cash:** Recommended: 115% *100% to 130%* `Remastered+`
-- **Money:** Recommended: 115% *85% to 130%* `Remastered+`
+- **Cash:** Baby booty, juicy fruity, truck stop cutie, roadside beauty shake that moneymaker! *100% to 130%* `Remastered+`
+- **Money:** Don't grow on trees! So if you got it, flaunt it, or grow your assets and let 'em work for you! *85% to 130%* `Remastered+`
 
 </details>
 <details>

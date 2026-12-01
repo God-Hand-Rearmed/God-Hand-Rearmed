@@ -128,16 +128,16 @@
         {
           "label": "Classic",
           "set": {
-            "Game/ModernAuto": "1",
             "Game/KbmControlStyle": "classic",
             "Game/ControlStyle": "classic",
-            "Game/HoldMode": "brawl",
+            "Game/PadStrafingTiger": "0",
             "Video/CameraPreset": "ps2",
             "Video/FieldOfView": "100",
             "Video/FightFieldOfView": "100",
             "Video/CameraZoomOut": "0",
             "Video/CameraTilt": "0",
             "Video/SeeThrough": "0",
+            "Game/MenuButtons": "classic",
             "Video/AspectRatio": "4:3",
             "Game/SwayBar": "0",
             "Game/Fps60": "0",
@@ -161,16 +161,16 @@
         {
           "label": "Remastered",
           "set": {
-            "Game/ModernAuto": "1",
             "Game/KbmControlStyle": "classic",
             "Game/ControlStyle": "classic",
-            "Game/HoldMode": "brawl",
+            "Game/PadStrafingTiger": "0",
             "Video/CameraPreset": "wider",
             "Video/FieldOfView": "125",
             "Video/FightFieldOfView": "100",
             "Video/CameraZoomOut": "0",
             "Video/CameraTilt": "0",
             "Video/SeeThrough": "0",
+            "Game/MenuButtons": "western",
             "Video/AspectRatio": "auto",
             "Video/HudLayout": "16:9",
             "Game/SwayBar": "0",
@@ -196,16 +196,18 @@
           "label": "Rearmed",
           "set": {
             "Game/ModernAuto": "1",
-            "Game/KbmControlStyle": "modern",
+            "Game/KbmControlStyle": "tiger",
             "Game/KbmModernAuto": "0",
             "Game/ControlStyle": "hold",
             "Game/HoldMode": "brawl",
+            "Game/PadStrafingTiger": "0",
             "Video/CameraPreset": "action",
             "Video/FieldOfView": "153",
             "Video/FightFieldOfView": "117",
             "Video/CameraZoomOut": "54.9",
             "Video/CameraTilt": "14.88",
             "Video/SeeThrough": "1",
+            "Game/MenuButtons": "western",
             "Video/AspectRatio": "auto",
             "Video/HudLayout": "16:9",
             "Game/SwayBar": "1",
@@ -232,16 +234,18 @@
           "label": "Sleazy Mode",
           "set": {
             "Game/ModernAuto": "1",
-            "Game/KbmControlStyle": "modern",
+            "Game/KbmControlStyle": "tiger",
             "Game/KbmModernAuto": "0",
             "Game/ControlStyle": "hold",
             "Game/HoldMode": "brawl",
+            "Game/PadStrafingTiger": "0",
             "Video/CameraPreset": "action",
             "Video/FieldOfView": "153",
             "Video/FightFieldOfView": "117",
             "Video/CameraZoomOut": "54.9",
             "Video/CameraTilt": "14.88",
             "Video/SeeThrough": "1",
+            "Game/MenuButtons": "western",
             "Video/AspectRatio": "auto",
             "Video/HudLayout": "16:9",
             "Game/SwayBar": "1",
@@ -274,25 +278,36 @@
     {
       "id": "PadStyle",
       "label": "Control Style: Pad",
-      "help": "Classic Brawler: PS2's OG fixed facing brawling. Modern Rambler: freecam, brawl mode on a button.",
+      "help": "Classic tank controls, modern freecam, or strafing. NOTE: If not Classic, Switching is important! READ!!!",
       "group": "Control Style",
       "choices": [
         {
           "label": "Classic Brawler",
           "set": {
-            "Game/ControlStyle": "classic"
+            "Game/ControlStyle": "classic",
+            "Game/PadStrafingTiger": "0"
           }
         },
         {
           "label": "Modern Rambler",
           "set": {
             "Game/ControlStyle": "hold",
-            "Game/HoldMode": "brawl"
+            "Game/HoldMode": "brawl",
+            "Game/PadStrafingTiger": "0"
+          }
+        },
+        {
+          "label": "Strafing Tiger",
+          "set": {
+            "Game/ControlStyle": "hold",
+            "Game/HoldMode": "brawl",
+            "Game/PadStrafingTiger": "1"
           }
         }
       ],
       "defaults": {
-        "Game/ControlStyle": "classic"
+        "Game/ControlStyle": "classic",
+        "Game/PadStrafingTiger": "0"
       }
     },
     {
@@ -405,7 +420,7 @@
     {
       "id": "KbmControlStyle",
       "label": "Control Style: KBM",
-      "help": "Keyboard & mouse. Classic Brawler: PS2's OG brawling. Modern Rambler: mouse freecam.",
+      "help": "Classic tank controls, modern freecam, or strafing. NOTE: If not Classic, Switching is important! READ!!!",
       "group": "Control Style",
       "choices": [
         {
@@ -418,6 +433,12 @@
           "label": "Modern Rambler",
           "set": {
             "Game/KbmControlStyle": "modern"
+          }
+        },
+        {
+          "label": "Strafing Tiger",
+          "set": {
+            "Game/KbmControlStyle": "tiger"
           }
         }
       ],
@@ -1850,7 +1871,7 @@
     {
       "id": "Cash",
       "label": "Cash",
-      "help": "Recommended: 115%",
+      "help": "Baby booty, juicy fruity, truck stop cutie, roadside beauty shake that moneymaker!",
       "group": "Misqué & Risqué",
       "slider": {
         "key": "Game/Cash",
@@ -1866,7 +1887,7 @@
     {
       "id": "Money",
       "label": "Money",
-      "help": "Recommended: 115%",
+      "help": "Don't grow on trees! So if you got it, flaunt it, or grow your assets and let 'em work for you!",
       "group": "Misqué & Risqué",
       "slider": {
         "key": "Game/Money",

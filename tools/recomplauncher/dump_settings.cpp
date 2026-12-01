@@ -61,11 +61,12 @@ namespace
         }
         if (std::strcmp(s.id, "PadStyle") == 0 || std::strcmp(s.id, "Switching") == 0)
         {
-            // [Game] ControlStyle / HoldMode, as settings::write sets them from nothing (Rambler from Classic: Hold to Brawl).
+            // [Game] ControlStyle / HoldMode (+ PadStrafingTiger: Control Style sets it), as settings::write sets them
+            // from nothing (Rambler and Tiger from Classic: Hold to Brawl).
             IniFile ini;
             settings::write(ini, s, value);
             std::vector<Key> keys;
-            for (const char *key : {"ControlStyle", "HoldMode"})
+            for (const char *key : {"ControlStyle", "HoldMode", "PadStrafingTiger"})
                 if (!ini.get("Game", key).empty())
                     keys.push_back({"Game", key, ini.get("Game", key)});
             return keys;
@@ -96,20 +97,6 @@ namespace
         std::putchar(']');
     }
 
-    // Whether a preset's match looks at this setting (presets.cpp counts(): a sub-option only while the preset turns
-    // its parent on; HUD Layout not at 4:3), from the values the preset wrote.
-    bool counts(const IniFile &ini, const settings::Setting &s)
-    {
-        if (std::strcmp(s.id, "HudLayout") == 0)
-            return !same(settings::value(ini, *settings::find("AspectRatio")), "4:3");
-        if (!s.parent)
-            return true;
-        const settings::Setting *parent = settings::find(s.parent);
-        if (!parent || !presets::controls(*parent))
-            return true;
-        const std::string value = settings::value(ini, *parent);
-        return s.parentValue ? same(value, s.parentValue) : value != "0";
-    }
 }
 
 int main()
@@ -123,7 +110,7 @@ int main()
         for (size_t i = 0; i < settings::kSettingCount; ++i)
         {
             const settings::Setting &s = settings::kSettings[i];
-            if (!presets::controls(s) || !*s.key || !counts(ini, s))
+            if (!*s.key || !presets::counts(s, p))
                 continue;
             for (const Key &k : keysOf(s, settings::value(ini, s)))
                 list.push_back(k);

@@ -51,6 +51,10 @@ namespace kamite::presets
     std::vector<const settings::Setting *> write(IniFile &ini, int preset);
     // Whether the settings a preset sets include this one (the options a change of which makes them Custom).
     bool controls(const settings::Setting &setting);
+    // Whether this preset's match looks at the setting: one it sets, shown by the preset's own values (a sub-option
+    // only under its parent's value; the controller's Switching rows under the preset's ControlStyle; HUD Layout not
+    // at 4:3). The RecompLauncher manifest's dump uses it too.
+    bool counts(const settings::Setting &setting, int preset);
 
     // The photo's disc path ("id/photo/orivia_tex013.tm2").
     std::string photoPath(int photo);
