@@ -3,17 +3,22 @@ laid out like Gene's taunts (pl00 139 / 551: the same bones and channels) + its 
 place of his (resources/olivia/*.mot / *.seq; claude/later.md "Olivia's taunts", claude/olivia-locomotion.md).
 
     python -I tools/models/olivia_taunt.py <clip.fbx> <extracted em/ema0.dat> <out.mot> <out.seq>
-        [--kind taunt|fidget|loop] [--voice <sound id> --voice-frame <frame>] [--upright] [--trim <a>:<b>]
-        [--stance <extracted em/em00.dat>] [--slide] [--tolerance 0.004] [--report <hands.txt>]
+        [--kind taunt|fidget|loop|walk] [--voice <sound id> --voice-frame <frame>] [--upright] [--trim <a>:<b>]
+        [--stance <extracted em/em00.dat>] [--slide] [--cycle <a>:<b>] [--speed <m/s>] [--tolerance 0.004]
+        [--report <hands.txt>]
 
 --kind taunt (the default): the taunt's windows below. fidget: a one-off in the idle (Gene's pl00 173 slot): no windows,
 only the hands and footsteps. loop: as fidget, the MOT flagged as a loop (her hurt idle; the clip must loop seamlessly).
+walk: a walk / run / back-pedal loop that travels on the root (walk_loop; --cycle a:b the clip's frames, --speed an
+in-place clip's speed): the build matches its pace to Gene's (olivia_player_build, Loop::match).
 --trim a:b keeps the clip's frames a..b (at 30 FPS): a fidget without the clip's still pose at its ends (K, Dec 1).
 --stance: her legs step from her idle's stance into the clip's at its start and back at its end (stance_steps).
 --slide: a foot that lifts slides instead, slower (slide_steps). Toes stay on the floor where the clip's are, no
 higher than flat there.
 resources/olivia: threatening (--voice 230 --voice-frame 24 --upright), loser (--voice 218 --voice-frame 19),
-crazy_gesture (taunt, no voice), look_around / injured_fidget (fidget), injured_idle (loop).
+crazy_gesture (taunt, no voice), look_around / injured_fidget (fidget), injured_idle (loop); round 2 (K, Dec 1): walk,
+gauge_walk, run (--cycle 172:214), sprint (--cycle 425:454), hurt_walk, hurt_run, hurt_back, hurt_back_walk (walk),
+fidget_angry / bashful / excited / thinking, gauge_fidget_jumps / dance (fidget --stance).
 
 Needs Blender's Python module (pip install bpy), numpy and scipy. The retarget is the one K saw in the previews (Nov
 30): each bone's world rotation relative to the clip's rest (both T-poses) carried over, her own bone lengths, the
@@ -84,9 +89,9 @@ def ortho(R):
     u, _, vt = np.linalg.svd(R); return u @ vt
 
 
-def retarget(names, bind, mats, fps, bones, RB):
+def retarget(names, bind, mats, fps, bones, RB, step=None):
     K = {k: i for i, k in enumerate(names)}
-    step = max(1, int(round(fps / 30.0)))
+    step = step or max(1, int(round(fps / 30.0)))
     frames = list(range(0, len(mats), step))
     D = lambda f, n: ortho(A @ (mats[f][K[M_ + n]][:3, :3] @ np.linalg.inv(bind[K[M_ + n]][:3, :3])) @ A.T)
     P = lambda f, n: A @ mats[f][K[M_ + n]][:3, 3]
@@ -280,9 +285,70 @@ def slide_steps(seq, loop, rise=0.02, near=15, slow=2.5, least=12):
                 fr['E'][toe] = A['T'] + (B['T'] - A['T']) * w
 
 
-def build_mot(seq, tol, loop=0):
+def planted_speed(seq, fps):
+    """An in-place clip's ground speed (m/s, her size; + forward): how fast the planted foot's target moves back under
+    her, the median over the frames where a foot is within 2 cm of its lowest and the lower of the two."""
+    v = []
+    for i in range(len(seq) - 1):
+        k = min((20, 24), key=lambda f: seq[i]['ank'][f][1])
+        lo = min(fr['ank'][k][1] for fr in seq)
+        if seq[i]['ank'][k][1] < lo + 0.02 and seq[i + 1]['ank'][k][1] < lo + 0.02:
+            v.append(-(seq[i + 1]['ank'][k][2] - seq[i]['ank'][k][2]) * fps)
+    return float(np.median(v)) if v else 0.0
+
+
+def walk_loop(seq, fps, rest, speed=None):
+    """--kind walk: a locomotion clip's frames (whole gait cycles: --cycle a:b, the clip's own frames, chosen where the
+    pose at b is closest to the one at a) as a seamless loop at 30 FPS that travels on the root (255), as Gene's walk /
+    run / back-pedal and the women's loops do. The clip's travel (a straight line from its first frame to its last; an
+    in-place clip moves at its planted feet's speed, planted_speed, or --speed) goes from the hips and feet into the
+    root. The loop closes: what is left of the difference between the last pose and the first is spread over the cycle,
+    a foot's only while it is off the ground (a planted foot doesn't slide). Each foot's lowest point is put at her toe
+    joint's rest height (`rest`: on the floor, neither hovering nor sunk), eased out as it lifts. Resampled to whole 30 FPS frames (the build's
+    speed window sets the pace), the hips centred over the root. Returns the frames (the last = the first), the root's z
+    per frame, the clip frame each came from (counted from the cycle's start) and the speed (m/s at the clip's pace)."""
+    n = len(seq) - 1
+    N = max(2, int(round(n * 30.0 / fps)))
+    hips = np.array([fr['hips'] for fr in seq])
+    ank = {k: np.array([fr['ank'][k] for fr in seq]) for k in (20, 24)}
+    rot = {b: np.unwrap(np.array([fr['E'][b] for fr in seq]), axis=0) for b in ROT3 + ROT1}
+    travel = hips[-1] - hips[0]
+    if speed is None and abs(travel[2]) > 0.2:
+        v = travel[2] * fps / n
+    else:
+        v = planted_speed(seq, fps) if speed is None else speed
+        travel = np.zeros(3)
+    line = np.arange(n + 1)[:, None] / float(n) * np.array([travel[0], 0.0, travel[2]])
+    i = np.arange(n + 1)[:, None] / float(n)
+    hips = hips - line
+    hips = hips - (hips[-1] - hips[0]) * i
+    rot = {b: arr - (arr[-1] - arr[0]) * i for b, arr in rot.items()}
+    for k in ank:
+        a = ank[k] - line
+        y = a[:, 1]
+        air = np.clip((y - (y.min() + 0.01)) / 0.03, 0.0, 1.0)
+        A = np.concatenate([[0.0], np.cumsum((air[1:] + air[:-1]) / 2.0)])
+        w = (A / A[-1])[:, None] if A[-1] > 1e-6 else i
+        a = a - (a[-1] - a[0]) * w
+        a[:, 1] -= (a[:, 1].min() - rest[k]) * (1.0 - air)
+        ank[k] = a
+    u = np.arange(N + 1) * n / float(N)
+    lerp = lambda arr: np.array([np.interp(u, np.arange(n + 1), arr[:, c]) for c in range(arr.shape[1])]).T
+    hips, rot = lerp(hips), {b: lerp(arr) for b, arr in rot.items()}
+    ank = {k: lerp(arr) for k, arr in ank.items()}
+    centre = np.array([hips[:-1, 0].mean(), 0.0, hips[:-1, 2].mean()])
+    out = []
+    for k in range(N + 1):
+        E = {b: (np.array([rot[b][k][0], 0.0, 0.0]) if b in ROT1 else rot[b][k]) for b in rot}
+        out.append(dict(E=E, hips=hips[k] - centre, ank={f: ank[f][k] - centre for f in ank}))
+    root = u * v / fps
+    return out, root, np.rint(u).astype(int), v
+
+
+def build_mot(seq, tol, loop=0, root=None):
     n = len(seq)
-    recs = [(255, c, 0, ('const', 0.0)) for c in range(3)]
+    recs = [(255, c, 0, ('const', 0.0)) for c in range(2)]
+    recs.append((255, 2, 0, ('const', 0.0) if root is None else fit_channel(np.asarray(root, float), False, 0.0005)))
     for c in range(3):
         recs.append((0, c, 0, fit_channel(np.array([fr['hips'][c] for fr in seq]), False, 0.002)))
     for b in ROT3 + ROT1:
@@ -356,8 +422,10 @@ def main(argv):
     tol = float(opt('--tolerance', 0.004)); voice = int(opt('--voice', -1)); vframe = int(opt('--voice-frame', 0))
     report = opt('--report', None)
     kind = opt('--kind', 'taunt')
-    if kind not in ('taunt', 'fidget', 'loop'):
-        raise SystemExit('--kind: taunt, fidget or loop')
+    if kind not in ('taunt', 'fidget', 'loop', 'walk'):
+        raise SystemExit('--kind: taunt, fidget, loop or walk')
+    cycle = opt('--cycle', None)
+    speed = opt('--speed', None)
     up = '--upright' in args
     if up:
         args.remove('--upright')
@@ -373,6 +441,8 @@ def main(argv):
         step = max(1, int(round(fps / 30.0)))
         mats = mats[a * step:b * step + 1]
     bones, RB = her_skeleton(ema0)
+    if kind == 'walk':
+        return main_walk(clip, names, bind, mats, fps, bones, RB, cycle, speed, tol, out_mot, out_seq, report)
     seq, frames, s = retarget(names, bind, mats, fps, bones, RB)
     lean0 = math.degrees(float(lean(seq, RB).mean()))
     theta = upright(seq, RB) if up else 0.0
@@ -393,6 +463,33 @@ def main(argv):
     lines = ['%s (%s): %d frames at 30 FPS (%d at %g), size x%.3f; %d bytes MOT, %d bytes SEQ' % (os.path.basename(clip), kind, n, len(mats), fps, s, len(mot), len(seqb)),
              'sideways lean (mean) %.1f deg%s' % (lean0, ', turned upright by %.1f deg' % math.degrees(theta) if up else ''),
              'footsteps: %s' % steps] + ['hand %s shape %02d: frames %d-%d' % (side, k, a, b) for a, b, _, side, k in wins]
+    print('\n'.join(lines))
+    if report:
+        open(report, 'w').write('\n'.join(lines) + '\n')
+
+
+def main_walk(clip, names, bind, mats, fps, bones, RB, cycle, speed, tol, out_mot, out_seq, report):
+    a, b = (int(x) for x in cycle.split(':')) if cycle else (0, len(mats) - 1)
+    seq, _, s = retarget(names, bind, mats[a:b + 1], fps, bones, RB, step=1)
+    loop, root, src, v = walk_loop(seq, fps, {20: RB[21][1], 24: RB[25][1]}, None if speed is None else float(speed))
+    mot = build_mot(loop, tol, 1, root)
+    Mot(mot)
+    N = len(loop) - 1
+    steps = []
+    for foot in (20, 24):                                     # landings, round the loop (the first lap finds `air`)
+        y = np.array([fr['ank'][foot][1] for fr in loop[:-1]]); lo = y.min(); air = False
+        for k in range(2 * N):
+            if y[k % N] > lo + 0.03: air = True
+            elif air and y[k % N] < lo + 0.01:
+                air = False
+                if k >= N: steps.append(k - N)
+    steps.sort()
+    wins = hand_windows(names, mats[a:b + 1], list(src))
+    seqb = write_seq(N + 1, [(f, FOOTSTEP) for f in steps], [(x, y, bits) for x, y, bits, _, _ in wins])
+    open(out_mot, 'wb').write(mot); open(out_seq, 'wb').write(seqb)
+    lines = ['%s (walk): clip frames %d-%d at %g -> a %d-frame loop at 30 FPS, size x%.3f; %.3f m/s at the clip\'s pace (%s); %d bytes MOT, %d bytes SEQ'
+             % (os.path.basename(clip), a, b, fps, N, s, v, 'travelled' if speed is None and abs(seq[-1]['hips'][2] - seq[0]['hips'][2]) > 0.2 else 'in place', len(mot), len(seqb)),
+             'footsteps: %s' % steps] + ['hand %s shape %02d: frames %d-%d' % (side, k, x, y) for x, y, _, side, k in wins]
     print('\n'.join(lines))
     if report:
         open(report, 'w').write('\n'.join(lines) + '\n')

@@ -45,12 +45,11 @@ namespace kamite::olivia_player
         constexpr int kHand2 = 2, kHand3 = 2;
         // Her taunts (K, Nov 30; tools/models/olivia_taunt.py): in place of Gene's pl00 139 and 551.
         constexpr const char *kTaunts[2] = {"threatening", "loser"};
-        // Her own loops (K, Dec 1; claude/olivia-locomotion.md): women's motions off the disc in Gene's pl00 slots (the
-        // slot's SEQ after it), or added after his entries (her critical health loops, picked by motionStart below). Each
-        // source MOT is checked by its FNV-1a (offset to the next entry): another disc keeps his. Ground speed = the root
-        // travel x his pace (walk / run 1.3, run 1.6 unleashed or after a dash, back-pedal 1.5) x a rate; with `match`
-        // the rate that moves her as Gene's pl00 `match` moves on her (his speeds at her height, K's pick; he never slows
-        // down when hurt, so neither does she).
+        // Women's loops off the disc in Gene's pl00 slots (K, Dec 1; claude/olivia-locomotion.md; the slot's SEQ after
+        // it). Each source MOT is checked by its FNV-1a (offset to the next entry): another disc keeps his. Ground speed =
+        // the root travel x his pace (walk / run 1.3, run 1.6 unleashed or after a dash, back-pedal 1.5) x a rate; with
+        // `match` the rate that moves her as Gene's pl00 `match` moves on her (his speeds at her height, K's pick; he
+        // never slows down when hurt, so neither does she).
         constexpr size_t kAppend = Inputs::Loop::kAppend;
         struct LoopPick
         {
@@ -63,22 +62,21 @@ namespace kamite::olivia_player
             {9, "em/em00.dat", 1065, 0x76CF65C9u, -1},   // idle: the women's (also on the Techniques screen)
             {167, "em/em52.dat", 2362, 0x4520AB56u, -1}, // idle at a full Tension gauge: Shannon's
             {169, "em/em00.dat", 1065, 0x76CF65C9u, -1}, // idle unleashed: the women's (K: for now)
-            {21, "em/em00.dat", 1067, 0xE1B6696Du, 21},  // walk
-            {25, "em/em00.dat", 1071, 0x52836B1Cu, 25},  // run
-            {428, "em/em00.dat", 1071, 0x52836B1Cu, 25}, // the run after a dash
             {23, "em/em00.dat", 1069, 0x99EF4D37u, 23},  // back-pedal: the women's back-walk
-            // At critical health (the red corners):
-            {kAppend, "em/ema3.dat", 45, 0x9BF2A8DEu, 21}, // walk: the masked dancer's jog
-            {kAppend, "em/ema3.dat", 15, 0x15EC326Eu, 25}, // run: her second run
         };
-        // Her own motions (resources/olivia, tools/models/olivia_taunt.py; K, Dec 1), put in as they are: her fidget
-        // in Gene's slot 173, and added after his entries her hurt idle and hurt fidget and a third taunt.
+        // Her own motions (resources/olivia, tools/models/olivia_taunt.py; K's clips and picks, Dec 1), in Gene's slots or
+        // added after his entries (picked by motionStart below), with `match` as above (`rate` x the matched one).
         enum class Role
         {
             None,
+            GaugeWalk,
             HurtWalk,
             HurtRun,
+            HurtBack,
+            HurtBackWalk,
             HurtIdle,
+            Fidget,
+            GaugeFidget,
             HurtFidget,
             Taunt3,
         };
@@ -87,17 +85,37 @@ namespace kamite::olivia_player
             size_t slot;
             const char *name;
             Role role;
+            int match;
+            float rate;
         };
         constexpr OwnPick kOwn[] = {
-            {173, "look_around", Role::None},
-            {kAppend, "injured_idle", Role::HurtIdle},
-            {kAppend, "injured_fidget", Role::HurtFidget},
-            {kAppend, "crazy_gesture", Role::Taunt3},
+            {21, "walk", Role::None, 21, 1.0f},
+            {25, "run", Role::None, 25, 1.0f},
+            {428, "sprint", Role::None, 25, 1.0f}, // after a dash and every run unleashed (pace 1.6: the sprint)
+            {kAppend, "gauge_walk", Role::GaugeWalk, 21, 1.0f},
+            {kAppend, "hurt_walk", Role::HurtWalk, 21, 1.0f},
+            {kAppend, "hurt_run", Role::HurtRun, 25, 1.0f}, // the run and the sprint in the red
+            {kAppend, "hurt_back", Role::HurtBack, 23, 1.0f},
+            {kAppend, "hurt_back_walk", Role::HurtBackWalk, 23, 0.5f}, // K: half the back-pedal at a small push
+            {kAppend, "injured_idle", Role::HurtIdle, -1, 1.0f},
+            {173, "look_around", Role::Fidget, -1, 1.0f},
+            {kAppend, "fidget_angry", Role::Fidget, -1, 1.0f},
+            {kAppend, "fidget_bashful", Role::Fidget, -1, 1.0f},
+            {kAppend, "fidget_excited", Role::Fidget, -1, 1.0f},
+            {kAppend, "fidget_thinking", Role::Fidget, -1, 1.0f},
+            {kAppend, "gauge_fidget_jumps", Role::GaugeFidget, -1, 1.0f},
+            {kAppend, "gauge_fidget_dance", Role::GaugeFidget, -1, 1.0f},
+            {kAppend, "injured_fidget", Role::HurtFidget, -1, 1.0f},
+            {kAppend, "crazy_gesture", Role::Taunt3, -1, 1.0f},
         };
-        // The entries her added motions got (0: not made): hurt walk, run, idle, fidget; the third taunt; and whether her
-        // own fidget is in slot 173.
-        uint32_t g_hurt[4] = {}, g_taunt3 = 0u;
-        bool g_ownFidget = false;
+        // The entries her motions got (0: not made); fidget lists: 0 normal, 1 full gauge or unleashed, 2 critical health.
+        struct Her
+        {
+            uint32_t gaugeWalk = 0u, hurtWalk = 0u, hurtRun = 0u, hurtBack = 0u, hurtBackWalk = 0u, hurtIdle = 0u, taunt3 = 0u;
+            std::vector<uint32_t> fidgets[3];
+            bool any = false; // a loop or fidget that the hooks pick
+        };
+        Her g_her;
 
         uint32_t fnv(const std::vector<uint8_t> &bytes)
         {
@@ -203,42 +221,32 @@ namespace kamite::olivia_player
             ctx->f[1] = v * g_ratio.load(std::memory_order_relaxed);
         }
 
-        // Her fidgets (K, Dec 1): the game's own rule picks them (the idle, mode 0 phase 0, func_0010BE18, a0 = the player,
-        // at step 0 (+0x2F6 == 0) by +0x2F7: 0 rolls irand & 1 for one, 2 forces one, 1 keeps the state's base idle; ELF
-        // 0x10BE9C..0x10C030): normal 9 + fidget 173 (hers), in the red her hurt idle + hurt fidget (motionStart). None at a
-        // full gauge or unleashed (Gene's 169 is both the unleashed idle and a full-gauge fidget, 11 / 171 fidgets of
-        // both), nor where hers isn't there (his would play): there +0x2F7 becomes 1 at step 0. A weapon or a carried object
-        // still picks its own (it sets 3 after). The gauge: cHeatSys 0x5CB000, GetHeatLv 0x2A9BC0 (full = +4 >= +0xC),
-        // unleashed = its byte +0x10.
-        constexpr uint32_t kIdlePhase = 0x0010BE18u, kWalkPhase = 0x0010C300u, kRunPhase = 0x0010C5A8u, kStep = 0x2F6u,
-                           kSub = 0x2F7u, kHeat = 0x005CB000u;
-        bool critical(const uint8_t *rdram);
-        void fidgetRule(uint8_t *rdram, uint32_t player)
-        {
-            uint8_t *step = rdram + ((player + kStep) & PS2_RAM_MASK), *sub = rdram + ((player + kSub) & PS2_RAM_MASK);
-            if (*step != 0u)
-                return;
-            float gauge, full;
-            std::memcpy(&gauge, rdram + kHeat + 4u, 4);
-            std::memcpy(&full, rdram + kHeat + 0xCu, 4);
-            const bool heat = !(gauge < full) || rdram[kHeat + 0x10u] != 0u;
-            if (heat || !(critical(rdram) ? g_hurt[3] != 0u : g_ownFidget))
-                *sub = 1u;
-        }
-
-        // ---- Critical health (K, Dec 1): her hurt walk / run / idle while the HUD shows the red corners. That test is
-        // cCockPlBar's trans (0x143420..0x143458: one more layer when cCoreSave_getVital / getVitalMax < 0.2f; the save
-        // *(0x569B70), vital +0x84, max +0x80, 100 each without it). Gene's walk / run / idle never look at health, so:
-        // - motionStart (func_002A8578's entry: a0 the object, a1 / a2 the MOT / SEQ, a3 the blend, f12 the start frame;
-        //   the walk / run / idle start their loops through it) swaps her loop for the state's own;
-        // - stateFlip (the idle / walk / run phases' entry) restarts the loop through func_002A8578 when the state
-        //   changes mid-loop (a health pickup, damage without a hit state), not by the phase's step 0 (the run's also
-        //   clears the locked target +0x640, func_00124E58);
-        // - every switch between her walks and runs starts the new loop where her stride is in the old one (K, Dec 1: all
-        //   hers; Gene's stay the game's: frame 0), still with the game's blend.
+        // ---- Which of her motions plays (K, Dec 1). Gene's idle / walk / run / back-pedal start their loops through
+        // func_002A8578 (a0 the object, a1 / a2 the MOT / SEQ, a3 the blend, f12 the start frame); his never look at
+        // health, and his walk / back-pedal not at the gauge, so:
+        // - motionStart (its entry) swaps the loop the game asks for for hers in the state: critical health = the HUD's
+        //   red corners (cCockPlBar's trans 0x143420..0x143458: cCoreSave_getVital / getVitalMax < 0.2f; the save
+        //   *(0x569B70), vital +0x84, max +0x80, 100 each without it); the gauge = cHeatSys 0x5CB000 (full: +4 >= +0xC,
+        //   GetHeatLv 0x2A9BC0; unleashed: its byte +0x10). K's priority: unleashed > critical health > full gauge (her
+        //   gauge walk unleashed even in the red, the hurt walk in the red, the gauge walk at a full gauge); the run /
+        //   sprint / back-pedal have no gauge ones, so only the red swaps them (not while unleashed). In the red the
+        //   back-pedal is her back-walk at a small push, the back-run at a full one: the stick's +0x60C under 10000.0f,
+        //   the game's own walk / run line (the walk 0x10C550, the run 0x10C8B4, the chooser 0x1243CC);
+        // - her fidgets: when the idle's step 0 starts one for the player (+0x2F7 == 2 at its call, ra 0x10C0E4; the game
+        //   rolls when, as for Gene: 1 in 2 on entering the idle, two loops without after one, then 1 in 4 a loop end;
+        //   ELF 0x10BE9C..0x10C030, 0x10C1D0..0x10C234), one of the state's list at random (ours; the game's rolls are its
+        //   own), not the last one again. Gene's slot doesn't matter (at a full gauge his 169 / 171 / 11, unleashed 11 /
+        //   171), so 169 is the unleashed idle only;
+        // - stateFlip (the idle / walk / run / back-pedal phases' entry) restarts the loop through func_002A8578 when the
+        //   state changes mid-loop (a health pickup, damage without a hit state, the gauge, the stick), not by the phase's
+        //   step 0 (the run's also clears the locked target +0x640, func_00124E58);
+        // - every switch between her walks and runs, and between her back-pedals, starts the new loop where her stride
+        //   is in the old one (K, Dec 1; Gene's stay the game's: frame 0), still with the game's blend.
+        constexpr uint32_t kIdlePhase = 0x0010BE18u, kWalkPhase = 0x0010C300u, kRunPhase = 0x0010C5A8u, kBackPhase = 0x0010C930u,
+                           kIdleCall = 0x0010C0E4u, kStep = 0x2F6u, kSub = 0x2F7u, kStick = 0x60Cu, kHeat = 0x005CB000u;
         constexpr uint32_t kMotionStart = 0x002A8578u, kSave = 0x00569B70u, kVital = 0x84u, kVitalMax = 0x80u;
         constexpr uint32_t kPack = 0x304u, kMotion = 0x428u, kClock = 0x430u, kFidgetBlend = 20u;
-        constexpr float kRedCorners = 0.2f;
+        constexpr float kRedCorners = 0.2f, kRunStick = 10000.0f;
         bool critical(const uint8_t *rdram)
         {
             const uint32_t save = rd32(rdram, kSave);
@@ -247,6 +255,36 @@ namespace kamite::olivia_player
             const int32_t vital = static_cast<int32_t>(rd32(rdram, save + kVital)), max = static_cast<int32_t>(rd32(rdram, save + kVitalMax));
             return max != 0 && static_cast<float>(vital) / static_cast<float>(max) < kRedCorners;
         }
+        struct State
+        {
+            bool unleashed = false, full = false, red = false, small = false;
+        };
+        State stateOf(const uint8_t *rdram, uint32_t player)
+        {
+            State s;
+            float gauge, full, stick;
+            std::memcpy(&gauge, rdram + kHeat + 4u, 4);
+            std::memcpy(&full, rdram + kHeat + 0xCu, 4);
+            std::memcpy(&stick, rdram + ((player + kStick) & PS2_RAM_MASK), 4);
+            s.unleashed = rdram[kHeat + 0x10u] != 0u;
+            s.full = !(gauge < full);
+            s.red = critical(rdram);
+            s.small = stick < kRunStick;
+            return s;
+        }
+        // The state's fidget list: 0 normal, 1 full gauge or unleashed, 2 critical health (only from the normal idle).
+        const std::vector<uint32_t> &fidgetsFor(const State &s)
+        {
+            return g_her.fidgets[s.unleashed || s.full ? 1 : s.red ? 2 : 0];
+        }
+        // At the idle's step 0 (a0 = the player): where the state has none of hers, no fidget (+0x2F7 = 1: the state's
+        // base idle; Gene's would play). A weapon or a carried object still picks its own (it sets 3 after).
+        void fidgetRule(uint8_t *rdram, uint32_t player)
+        {
+            if (rdram[(player + kStep) & PS2_RAM_MASK] == 0u && fidgetsFor(stateOf(rdram, player)).empty())
+                rdram[(player + kSub) & PS2_RAM_MASK] = 1u;
+        }
+
         uint32_t playerObj(const uint8_t *rdram) { return rd32(rdram, game::GameWork::address(game::GameWork::kPlayerObj)); }
         // Entry i of the player's motion pack (+0x304: u32 count, u32 offsets); 0 if it isn't there.
         uint32_t packEntry(const uint8_t *rdram, uint32_t pack, uint32_t i)
@@ -259,46 +297,75 @@ namespace kamite::olivia_player
         enum class Kind
         {
             None,
-            Idle,
+            Idle,      // Gene's 9 or her hurt idle: swapped by health
+            StateIdle, // 167 / 169: the gauge's idles, kept
             Walk,
             Run,
+            Sprint,
+            Back,
             Fidget,
         };
+        // Whether the game last asked for the sprint (428) rather than the run (25): her hurt run stands in for both.
+        bool g_sprint = false;
         struct Slot
         {
             uint32_t entry = 0u;
             Kind kind = Kind::None;
-            bool hurt = false;
         };
-        // Which of her swappable loops `motion` is.
+        // Which of her swappable motions `motion` is.
         Slot slotOf(const uint8_t *rdram, uint32_t pack, uint32_t motion)
         {
-            const struct
-            {
-                uint32_t entry;
-                Kind kind;
-                bool hurt;
-            } kSlots[] = {{9u, Kind::Idle, false},  {21u, Kind::Walk, false},      {25u, Kind::Run, false},
-                          {428u, Kind::Run, false}, {173u, Kind::Fidget, false}, {g_hurt[0], Kind::Walk, true},
-                          {g_hurt[1], Kind::Run, true}, {g_hurt[2], Kind::Idle, true}, {g_hurt[3], Kind::Fidget, true}};
             if (motion == 0u)
                 return {};
-            for (const auto &s : kSlots)
-                if (s.entry && packEntry(rdram, pack, s.entry) == motion)
-                    return {s.entry, s.kind, s.hurt};
+            const std::pair<uint32_t, Kind> fixed[] = {{9u, Kind::Idle},
+                                                       {167u, Kind::StateIdle},
+                                                       {169u, Kind::StateIdle},
+                                                       {21u, Kind::Walk},
+                                                       {25u, Kind::Run},
+                                                       {428u, Kind::Sprint},
+                                                       {23u, Kind::Back},
+                                                       {g_her.hurtIdle, Kind::Idle},
+                                                       {g_her.gaugeWalk, Kind::Walk},
+                                                       {g_her.hurtWalk, Kind::Walk},
+                                                       {g_her.hurtRun, g_sprint ? Kind::Sprint : Kind::Run},
+                                                       {g_her.hurtBack, Kind::Back},
+                                                       {g_her.hurtBackWalk, Kind::Back}};
+            for (const auto &[e, k] : fixed)
+                if (e && packEntry(rdram, pack, e) == motion)
+                    return {e, k};
+            for (const auto &list : g_her.fidgets)
+                for (const uint32_t e : list)
+                    if (packEntry(rdram, pack, e) == motion)
+                        return {e, Kind::Fidget};
             return {};
         }
-        // The entry for the state: `from` when it fits, else the same kind hurt or not (the run after a dash comes back
-        // as the run: they're the same loop for her).
-        uint32_t entryFor(const Slot &from, bool hurt)
+        // Her entry for a kind in the state (Gene's slot where she has none). Fidgets are picked apart.
+        uint32_t entryFor(const Slot &from, const State &s)
         {
-            const int k = from.kind == Kind::Walk ? 0 : from.kind == Kind::Run ? 1 : from.kind == Kind::Idle ? 2 : 3;
-            const uint32_t injured = g_hurt[k], normal = std::array<uint32_t, 4>{21u, 25u, 9u, 173u}[static_cast<size_t>(k)];
-            if (hurt == from.hurt || (hurt && !injured))
+            const bool red = s.red && !s.unleashed;
+            const auto or_ = [](uint32_t e, uint32_t gene) { return e ? e : gene; };
+            switch (from.kind)
+            {
+            case Kind::Idle:
+                return red ? or_(g_her.hurtIdle, 9u) : 9u;
+            case Kind::Walk:
+                if (s.unleashed || (!red && s.full))
+                    return or_(g_her.gaugeWalk, 21u);
+                return red ? or_(g_her.hurtWalk, 21u) : 21u;
+            case Kind::Run:
+                return red ? or_(g_her.hurtRun, 25u) : 25u;
+            case Kind::Sprint:
+                return red ? or_(g_her.hurtRun, 428u) : 428u;
+            case Kind::Back:
+                if (!red)
+                    return 23u;
+                return s.small && g_her.hurtBackWalk ? g_her.hurtBackWalk : or_(g_her.hurtBack, 23u);
+            default:
                 return from.entry;
-            return hurt ? injured : normal;
+            }
         }
-        bool walkOrRun(Kind k) { return k == Kind::Walk || k == Kind::Run; }
+        // Strides carry over within a family: forward (walk / run / sprint) or back.
+        int family(Kind k) { return k == Kind::Walk || k == Kind::Run || k == Kind::Sprint ? 1 : k == Kind::Back ? 2 : 0; }
 
         // The start motionStart put a walk / run at, for rootBase (below).
         struct RootBase
@@ -308,8 +375,9 @@ namespace kamite::olivia_player
         };
         RootBase g_rootBase;
 
-        // A loop's gait: where foot targets 20 / 24 land (a target 2 cm over its lowest after 5 cm up, quarter frames),
-        // alternating; the stride's phase is 0 at a 20 touchdown, 0.5 at a 24 one, linear between.
+        // A loop's gait: where foot targets 20 / 24 land (quarter frames; a target near its lowest after it rose: 2 / 5
+        // cm, or 30 / 40% of its range for a shuffle that lifts less), alternating; the stride's phase is 0 at a 20
+        // touchdown, 0.5 at a 24 one, linear between.
         struct Gait
         {
             uint32_t motion = 0u, frames = 0u;
@@ -317,7 +385,7 @@ namespace kamite::olivia_player
             std::vector<std::pair<float, int>> marks; // (frame, foot 0 = 20 / 1 = 24), by frame
             bool ok = false;
         };
-        Gait g_gaits[8];
+        Gait g_gaits[12];
         size_t g_nextGait = 0;
         const Gait &gaitOf(const uint8_t *rdram, uint32_t motion)
         {
@@ -341,14 +409,15 @@ namespace kamite::olivia_player
                 for (int k = 0; k < n; ++k)
                     if (!mot_sample::sample(m, size, foot ? 24u : 20u, 1u, static_cast<float>(k) / 4.0f, y[static_cast<size_t>(k)]))
                         return g;
-                const float lo = *std::min_element(y.begin(), y.end());
+                const float lo = *std::min_element(y.begin(), y.end()), range = *std::max_element(y.begin(), y.end()) - lo;
+                const float rise = std::min(0.05f, 0.4f * range), near = std::min(0.02f, 0.3f * range);
                 bool up = false;
                 for (int k = 0; k < 2 * n; ++k) // the first lap only sets `up`
                 {
                     const float v = y[static_cast<size_t>(k % n)];
-                    if (v > lo + 0.05f)
+                    if (v > lo + rise)
                         up = true;
-                    else if (up && v < lo + 0.02f)
+                    else if (up && v < lo + near)
                     {
                         up = false;
                         if (k >= n)
@@ -394,6 +463,26 @@ namespace kamite::olivia_player
             return 0.0f;
         }
 
+        // One of the list at random (our own numbers), not `last` again when there's another.
+        std::minstd_rand &rng()
+        {
+            static std::minstd_rand r(static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
+            return r;
+        }
+        uint32_t g_lastFidget = 0u;
+        uint32_t pickFidget(const std::vector<uint32_t> &list)
+        {
+            if (list.empty())
+                return 0u;
+            uint32_t e = list[rng()() % list.size()];
+            for (int tries = 0; list.size() > 1u && e == g_lastFidget && tries < 8; ++tries)
+                e = list[rng()() % list.size()];
+            if (e == g_lastFidget && list.size() > 1u)
+                e = list[(std::find(list.begin(), list.end(), e) - list.begin() + 1) % list.size()];
+            g_lastFidget = e;
+            return e;
+        }
+
         void motionStart(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
             const uint32_t obj = GPR_U32(ctx, 4);
@@ -402,25 +491,39 @@ namespace kamite::olivia_player
             const uint32_t pack = rd32(rdram, obj + kPack);
             // Her third taunt (K, Dec 1): the game picks Gene's 139 or 551 (irand & 1, mode 0 phase 10 0x114498); one time
             // in three hers instead, so each is 1 in 3 (our own numbers: the game's sequence stays its own).
-            if (g_taunt3 && (GPR_U32(ctx, 5) == packEntry(rdram, pack, 139u) || GPR_U32(ctx, 5) == packEntry(rdram, pack, 551u)))
+            if (g_her.taunt3 && (GPR_U32(ctx, 5) == packEntry(rdram, pack, 139u) || GPR_U32(ctx, 5) == packEntry(rdram, pack, 551u)))
             {
-                static std::minstd_rand rng(static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
-                const uint32_t m = packEntry(rdram, pack, g_taunt3), q = packEntry(rdram, pack, g_taunt3 + 1u);
-                if (m && q && rng() % 3u == 0u)
+                const uint32_t m = packEntry(rdram, pack, g_her.taunt3), q = packEntry(rdram, pack, g_her.taunt3 + 1u);
+                if (m && q && rng()() % 3u == 0u)
                 {
                     SET_GPR_U32(ctx, 5, m);
                     SET_GPR_U32(ctx, 6, q);
                 }
                 return;
             }
-            const Slot from = slotOf(rdram, pack, GPR_U32(ctx, 5));
-            if (from.kind == Kind::None)
-                return;
-            // Her fidgets blend in and out over 20 frames (K, Dec 1), the game's 10 elsewhere.
+            const State st = stateOf(rdram, obj);
             const Slot playing = slotOf(rdram, pack, rd32(rdram, obj + kMotion));
-            if (from.kind == Kind::Fidget || (from.kind == Kind::Idle && playing.kind == Kind::Fidget))
-                SET_GPR_U32(ctx, 7, kFidgetBlend);
-            const uint32_t want = entryFor(from, critical(rdram));
+            // A fidget the idle starts: one of the state's, blended in over 20 frames (K, Dec 1; the game's 10 elsewhere).
+            if (GPR_U32(ctx, 31) == kIdleCall && rdram[(obj + kSub) & PS2_RAM_MASK] == 2u)
+            {
+                const uint32_t e = pickFidget(fidgetsFor(st));
+                const uint32_t m = packEntry(rdram, pack, e), q = packEntry(rdram, pack, e + 1u);
+                if (m && q)
+                {
+                    SET_GPR_U32(ctx, 5, m);
+                    SET_GPR_U32(ctx, 6, q);
+                    SET_GPR_U32(ctx, 7, kFidgetBlend);
+                }
+                return;
+            }
+            if (GPR_U32(ctx, 5) == packEntry(rdram, pack, 25u) || GPR_U32(ctx, 5) == packEntry(rdram, pack, 428u))
+                g_sprint = GPR_U32(ctx, 5) == packEntry(rdram, pack, 428u) && packEntry(rdram, pack, 428u) != packEntry(rdram, pack, 25u);
+            const Slot from = slotOf(rdram, pack, GPR_U32(ctx, 5));
+            if (from.kind == Kind::None || from.kind == Kind::Fidget)
+                return;
+            if ((from.kind == Kind::Idle || from.kind == Kind::StateIdle) && playing.kind == Kind::Fidget)
+                SET_GPR_U32(ctx, 7, kFidgetBlend); // and out of one
+            const uint32_t want = entryFor(from, st);
             uint32_t mot = GPR_U32(ctx, 5);
             if (want != from.entry)
             {
@@ -431,10 +534,9 @@ namespace kamite::olivia_player
                 SET_GPR_U32(ctx, 6, q);
                 mot = m;
             }
-            // From one of her walks / runs into another: where her stride is.
+            // From one of her walks / runs into another (or back-pedal into back-pedal): where her stride is.
             const uint32_t now = rd32(rdram, obj + kMotion);
-            const Slot was = slotOf(rdram, pack, now);
-            if (!walkOrRun(from.kind) || !walkOrRun(was.kind) || now == mot || ctx->f[12] != 0.0f)
+            if (family(from.kind) == 0 || family(from.kind) != family(playing.kind) || now == mot || ctx->f[12] != 0.0f)
                 return;
             const Gait &a = gaitOf(rdram, now);
             if (!a.ok)
@@ -494,6 +596,7 @@ namespace kamite::olivia_player
             SET_GPR_U32(ctx, 7, 10u); // the blend the walk / run / idle start theirs with
             SET_GPR_U32(ctx, 8, 0u);
             SET_GPR_U32(ctx, 9, 0u);
+            SET_GPR_U32(ctx, 31, 0u); // not the idle's fidget call
             ctx->f[12] = 0.0f;        // motionStart puts a walk / run where the stride is
             ctx->pc = kMotionStart;   // a hooked function finds its hook by the pc (game_options.cpp callGuest)
             runtime->eeScheduler().beginHostCall();
@@ -502,19 +605,20 @@ namespace kamite::olivia_player
             *ctx = saved;
         }
 
-        // The idle / walk / run phases' entry (a0 = the player): mid-loop (+0x2F6 past step 0), her loop for the state.
+        // The idle / walk / run / back-pedal phases' entry (a0 = the player): mid-loop (+0x2F6 past step 0), her loop for
+        // the state.
         void stateFlip(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t obj = GPR_U32(ctx, 4);
             if (obj == 0u || obj != playerObj(rdram) || !inRam(obj, kClock + 4u))
                 return;
-            if (rdram[(obj + kStep) & PS2_RAM_MASK] == 0u || !(g_hurt[0] | g_hurt[1] | g_hurt[2]))
+            if (rdram[(obj + kStep) & PS2_RAM_MASK] == 0u || !g_her.any)
                 return;
             const uint32_t pack = rd32(rdram, obj + kPack), now = rd32(rdram, obj + kMotion);
             const Slot is = slotOf(rdram, pack, now);
-            if (is.kind == Kind::None || is.kind == Kind::Fidget) // a fidget plays out: a one-off
+            if (is.kind == Kind::None || is.kind == Kind::Fidget || is.kind == Kind::StateIdle) // a fidget plays out
                 return;
-            const uint32_t want = entryFor(is, critical(rdram));
+            const uint32_t want = entryFor(is, stateOf(rdram, obj));
             if (want == is.entry)
                 return;
             const uint32_t m = packEntry(rdram, pack, want), q = packEntry(rdram, pack, want + 1u);
@@ -530,13 +634,16 @@ namespace kamite::olivia_player
             stateFlip(rdram, ctx, runtime);
         }
 
-        // "21 x1.04, ..." for the log: each matched loop's rate (0: not made).
+        // "em00 #1069 x1.42, walk x2.07, ..." for the log: each matched loop's rate (0: not made).
         std::string rateText(const Built &built)
         {
             std::ostringstream o;
             for (size_t k = 0; k < std::size(kLoops) && k < built.rates.size(); ++k)
                 if (kLoops[k].match >= 0)
                     o << (o.tellp() > 0 ? ", " : "") << kLoops[k].file + 3 << " #" << kLoops[k].entry << " x" << built.rates[k];
+            for (size_t k = 0; k < std::size(kOwn) && std::size(kLoops) + k < built.rates.size(); ++k)
+                if (kOwn[k].match >= 0)
+                    o << (o.tellp() > 0 ? ", " : "") << kOwn[k].name << " x" << built.rates[std::size(kLoops) + k];
             return o.str();
         }
     }
@@ -566,8 +673,6 @@ namespace kamite::olivia_player
             if (!readFile(dir / (std::string(kTaunts[k]) + ".mot"), in.tauntMot[k]) || !readFile(dir / (std::string(kTaunts[k]) + ".seq"), in.tauntSeq[k]))
                 in.tauntMot[k].clear(), in.tauntSeq[k].clear();
         }
-        // Each added motion's role, in the order they're added (Built::appended).
-        std::vector<Role> roles;
         for (const LoopPick &pick : kLoops)
         {
             Inputs::Loop loop;
@@ -578,8 +683,6 @@ namespace kamite::olivia_player
                 KM_WARN(Boot, "olivia: " << pick.file << " #" << pick.entry << " is not the one her loop expects; left out");
                 loop.mot.clear(); // an empty one isn't made
             }
-            if (pick.slot == kAppend)
-                roles.push_back(pick.match == 21 ? Role::HurtWalk : Role::HurtRun);
             in.loops.push_back(std::move(loop));
         }
         for (const OwnPick &pick : kOwn)
@@ -587,11 +690,14 @@ namespace kamite::olivia_player
             Inputs::Loop loop;
             loop.slot = pick.slot;
             loop.asIs = true;
+            loop.match = pick.match;
+            loop.rate = pick.rate;
             const auto dir = kamite::paths::resources() / "olivia";
             if (!readFile(dir / (std::string(pick.name) + ".mot"), loop.mot) || !readFile(dir / (std::string(pick.name) + ".seq"), loop.seq))
+            {
+                KM_WARN(Boot, "olivia: resources/olivia/" << pick.name << " is missing; left out");
                 loop.mot.clear(), loop.seq.clear();
-            if (pick.slot == kAppend)
-                roles.push_back(pick.role);
+            }
             in.loops.push_back(std::move(loop));
         }
         if (!readDisc("pl/pl00.dat", in.pl00) || !readDisc("em/ema0.dat", in.ema0) ||
@@ -626,24 +732,39 @@ namespace kamite::olivia_player
         g_ratio = built.ratio;
         g_active = true;
         FunctionHooks::instance().observeEntry(kGetMeshPtr, "olivia_coat", &hideCoatNodes);
-        for (size_t k = 0; k < built.appended.size() && k < roles.size(); ++k)
-            switch (roles[k])
+        // Where each of hers went (Built::appended: per added one, in order; rates: per loop, 0 = not made).
+        size_t added = 0;
+        for (size_t k = 0; k < std::size(kOwn); ++k)
+        {
+            const OwnPick &pick = kOwn[k];
+            uint32_t e = pick.slot == kAppend ? (added < built.appended.size() ? built.appended[added] : 0u) : static_cast<uint32_t>(pick.slot);
+            added += pick.slot == kAppend ? 1u : 0u;
+            if (built.rates.size() != in.loops.size() || !(built.rates[std::size(kLoops) + k] > 0.0f))
+                e = 0u;
+            if (e == 0u)
+                continue;
+            switch (pick.role)
             {
-            case Role::HurtWalk: g_hurt[0] = built.appended[k]; break;
-            case Role::HurtRun: g_hurt[1] = built.appended[k]; break;
-            case Role::HurtIdle: g_hurt[2] = built.appended[k]; break;
-            case Role::HurtFidget: g_hurt[3] = built.appended[k]; break;
-            case Role::Taunt3: g_taunt3 = built.appended[k]; break;
+            case Role::GaugeWalk: g_her.gaugeWalk = e; break;
+            case Role::HurtWalk: g_her.hurtWalk = e; break;
+            case Role::HurtRun: g_her.hurtRun = e; break;
+            case Role::HurtBack: g_her.hurtBack = e; break;
+            case Role::HurtBackWalk: g_her.hurtBackWalk = e; break;
+            case Role::HurtIdle: g_her.hurtIdle = e; break;
+            case Role::Fidget: g_her.fidgets[0].push_back(e); break;
+            case Role::GaugeFidget: g_her.fidgets[1].push_back(e); break;
+            case Role::HurtFidget: g_her.fidgets[2].push_back(e); break;
+            case Role::Taunt3: g_her.taunt3 = e; break;
             case Role::None: break;
             }
-        for (size_t k = 0; k < std::size(kOwn); ++k)
-            if (kOwn[k].slot == 173u)
-                g_ownFidget = built.rates.size() == in.loops.size() && built.rates[std::size(kLoops) + k] > 0.0f;
+        }
+        g_her.any = built.loops > 0;
         if (built.loops > 0)
         {
             FunctionHooks::instance().observeEntry(kIdlePhase, "olivia_idle", &idleEntry);
             FunctionHooks::instance().observeEntry(kWalkPhase, "olivia_walk", &stateFlip);
             FunctionHooks::instance().observeEntry(kRunPhase, "olivia_run", &stateFlip);
+            FunctionHooks::instance().observeEntry(kBackPhase, "olivia_back", &stateFlip);
             FunctionHooks::instance().observeEntry(kMotionStart, "olivia_motion", &motionStart);
             FunctionHooks::instance().observeEntry(kMoveMotion, "olivia_root", &rootBase);
         }
@@ -653,7 +774,7 @@ namespace kamite::olivia_player
                                                    << " KB; her height / Gene's " << built.ratio << ", hips " << built.hipDy << " m, ankles "
                                                    << built.ankleDy << " m; " << built.channels << " channels in " << built.motions
                                                    << " motions; " << built.skinColours << " skin colours; " << built.spreadHands << " spread hands; " << built.lHands << " L hands; " << built.taunts << " of 2 taunts; " << built.loops << " of "
-                                                   << std::size(kLoops) << " loops (" << rateText(built) << "); " << bodies << " body and "
+                                                   << std::size(kLoops) + std::size(kOwn) << " motions of hers (" << rateText(built) << "); " << bodies << " body and "
                                                    << coats << " coat files; Money / Cash "
                                                    << ((in.costume == Costume::Bunny ? in.elf4Md : in.ema0Md).empty() ? "off (no rebuilt body)" : "on") << "; " << ms << " ms)");
     }

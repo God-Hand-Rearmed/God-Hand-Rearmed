@@ -952,6 +952,41 @@ namespace kamite::olivia_player
             return true;
         }
 
+        // One of her own SEQs (tools/models/olivia_taunt.py: speed / sound / attack rows, no effects) with its speed rows
+        // replaced by one window over the whole loop at `rate` (none when it's 1); its sounds and attack rows (footsteps,
+        // hand shapes) kept as they are.
+        bool withSpeed(const Bytes &in, uint16_t frames, float rate, Bytes &out)
+        {
+            if (!inside(in, 0, 0x20) || r32(in, 0) != 0x514553u || r32(in, 4) != 0u || r16(in, 22) != 0u)
+                return false;
+            const uint16_t soundAt = r16(in, 12), sounds = r16(in, 14), attackAt = r16(in, 16), attacks = r16(in, 18);
+            if (!inside(in, soundAt, 12u * sounds) || !inside(in, attackAt, 8u * attacks))
+                return false;
+            const bool speed = std::fabs(rate - 1.0f) > 1e-6f;
+            const uint16_t speedAt = 0x20, soundOut = static_cast<uint16_t>(speedAt + (speed ? 8 : 0)),
+                           attackOut = static_cast<uint16_t>(soundOut + 12u * sounds), end = static_cast<uint16_t>(attackOut + 8u * attacks);
+            out.assign(0x20, 0);
+            put32(out, 0, 0x514553u);
+            put16(out, 8, speedAt);
+            put16(out, 10, speed ? 1 : 0);
+            put16(out, 12, soundOut);
+            put16(out, 14, sounds);
+            put16(out, 16, attackOut);
+            put16(out, 18, attacks);
+            put16(out, 20, end);
+            std::memcpy(out.data() + 0x18, in.data() + 0x18, 8);
+            if (speed)
+            {
+                out.resize(out.size() + 8, 0);
+                put16(out, speedAt + 2u, frames);
+                putf(out, speedAt + 4u, rate);
+            }
+            out.insert(out.end(), in.begin() + soundAt, in.begin() + soundAt + 12u * sounds);
+            out.insert(out.end(), in.begin() + attackAt, in.begin() + attackAt + 8u * attacks);
+            pad(out, 64);
+            return true;
+        }
+
         // Ground covered per motion frame: the root's (bone 255) x / z from the first frame to the last (the loop).
         bool groundSpeed(const Bytes &mot, float &out)
         {
@@ -1120,11 +1155,11 @@ namespace kamite::olivia_player
         // first, from his motions as edited for her above.
         for (const Inputs::Loop &l : in.loops)
         {
-            float rate = l.asIs ? 1.0f : l.rate, his = 0.0f, hers = 0.0f;
-            if (l.match >= 0 && !l.asIs)
+            float rate = l.rate, his = 0.0f, hers = 0.0f;
+            if (l.match >= 0)
                 rate = static_cast<size_t>(l.match) < pl.size() && entryIs(pl[l.match], "MOT") && groundSpeed(pl[l.match].bytes, his) &&
                                groundSpeed(l.mot, hers) && hers > 1e-6f && his > 1e-6f
-                           ? his / hers
+                           ? his / hers * l.rate
                            : 0.0f;
             out.rates.push_back(rate);
         }
@@ -1136,8 +1171,11 @@ namespace kamite::olivia_player
             bool ready;
             if (l.asIs)
             {
-                ready = mot_sample::valid(l.mot.data(), l.mot.size()) && l.seq.size() >= 0x20 && std::memcmp(l.seq.data(), "SEQ", 4) == 0;
-                if (ready)
+                ready = out.rates[k] > 0.0f && mot_sample::valid(l.mot.data(), l.mot.size()) && l.seq.size() >= 0x20 &&
+                        std::memcmp(l.seq.data(), "SEQ", 4) == 0;
+                if (ready && std::fabs(out.rates[k] - 1.0f) > 1e-6f)
+                    ready = withSpeed(l.seq, static_cast<uint16_t>(mot_sample::frames(l.mot.data())), out.rates[k], seq), mot = l.mot;
+                else if (ready)
                     mot = l.mot, seq = l.seq;
             }
             else

@@ -55,7 +55,8 @@ namespace kamite::olivia_player
         // his (70); its pace times `rate` (a SEQ speed window over the whole loop; 1: none), or, with `match` >= 0, the
         // rate that gives it the ground speed per frame of Gene's pl00 `match` as edited for her (his at her height).
         // `asIs`: a MOT / SEQ made for her already (resources/olivia, tools/models/olivia_taunt.py: fidgets, her hurt
-        // idle, a third taunt), put in as it is.
+        // idle, a third taunt, her own walks / runs / back-pedals), put in as it is but for the speed window. `rate`
+        // multiplies the matched one (with `match`).
         struct Loop
         {
             static constexpr size_t kAppend = static_cast<size_t>(-1);
