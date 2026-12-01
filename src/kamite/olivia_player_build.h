@@ -54,6 +54,8 @@ namespace kamite::olivia_player
         // key that it lacks (26 the jaw, 27 / 28 the parts camera) a constant 0; the enemies' footsteps (sound 170) as
         // his (70); its pace times `rate` (a SEQ speed window over the whole loop; 1: none), or, with `match` >= 0, the
         // rate that gives it the ground speed per frame of Gene's pl00 `match` as edited for her (his at her height).
+        // `asIs`: a MOT / SEQ made for her already (resources/olivia, tools/models/olivia_taunt.py: fidgets, her hurt
+        // idle, a third taunt), put in as it is.
         struct Loop
         {
             static constexpr size_t kAppend = static_cast<size_t>(-1);
@@ -61,6 +63,7 @@ namespace kamite::olivia_player
             std::vector<uint8_t> mot, seq;
             float rate = 1.0f;
             int match = -1;
+            bool asIs = false;
         };
         std::vector<Loop> loops;
         int hand2 = 0, hand3 = 1;    // her hand for Gene's shape 02 (spread palm) / 03 (pointing): 0 relaxed, 1 fist,

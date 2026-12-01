@@ -14,6 +14,7 @@
 #include "ps2_runtime_macros.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -21,6 +22,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <random>
 #include <sstream>
 #include <string>
 
@@ -65,13 +67,37 @@ namespace kamite::olivia_player
             {25, "em/em00.dat", 1071, 0x52836B1Cu, 25},  // run
             {428, "em/em00.dat", 1071, 0x52836B1Cu, 25}, // the run after a dash
             {23, "em/em00.dat", 1069, 0x99EF4D37u, 23},  // back-pedal: the women's back-walk
-            // At critical health (the red corners), in this order (kHurt):
+            // At critical health (the red corners):
             {kAppend, "em/ema3.dat", 45, 0x9BF2A8DEu, 21}, // walk: the masked dancer's jog
             {kAppend, "em/ema3.dat", 15, 0x15EC326Eu, 25}, // run: her second run
-            {kAppend, "em/ema5.dat", 29, 0xD670DF68u, -1}, // idle: the casino women's second idle (K: for now)
         };
-        // The entries her critical health loops got (Built::appended: walk, run, idle; 0: not made).
-        uint32_t g_hurt[3] = {};
+        // Her own motions (Mixamo; resources/olivia, tools/models/olivia_taunt.py; K, Dec 1), put in as they are: her fidget
+        // in Gene's slot 173, and added after his entries her hurt idle and hurt fidget and a third taunt.
+        enum class Role
+        {
+            None,
+            HurtWalk,
+            HurtRun,
+            HurtIdle,
+            HurtFidget,
+            Taunt3,
+        };
+        struct OwnPick
+        {
+            size_t slot;
+            const char *name;
+            Role role;
+        };
+        constexpr OwnPick kOwn[] = {
+            {173, "look_around", Role::None},
+            {kAppend, "injured_idle", Role::HurtIdle},
+            {kAppend, "injured_fidget", Role::HurtFidget},
+            {kAppend, "crazy_gesture", Role::Taunt3},
+        };
+        // The entries her added motions got (0: not made): hurt walk, run, idle, fidget; the third taunt; and whether her
+        // own fidget is in slot 173.
+        uint32_t g_hurt[4] = {}, g_taunt3 = 0u;
+        bool g_ownFidget = false;
 
         uint32_t fnv(const std::vector<uint8_t> &bytes)
         {
@@ -177,17 +203,26 @@ namespace kamite::olivia_player
             ctx->f[1] = v * g_ratio.load(std::memory_order_relaxed);
         }
 
-        // Her idle never plays a fidget (K, Dec 1: none of the women's idles fits, a Mixamo one maybe later; no fidgets at
-        // a full gauge or unleashed either: Gene's slot 169 is both the unleashed idle and a full-gauge fidget). The idle
-        // (mode 0 phase 0, func_0010BE18, a0 = the player) picks at step 0 (+0x2F6 == 0) by +0x2F7: 0 rolls irand & 1 for
-        // a fidget, 2 forces one, 1 keeps the state's base idle (normal 9, full gauge 167, unleashed 169; ELF 0x10BE9C..
-        // 0x10C030). So at step 0 +0x2F7 becomes 1. A weapon or a carried object still picks its own (it sets 3 after).
+        // Her fidgets (K, Dec 1): the game's own rule picks them (the idle, mode 0 phase 0, func_0010BE18, a0 = the player,
+        // at step 0 (+0x2F6 == 0) by +0x2F7: 0 rolls irand & 1 for one, 2 forces one, 1 keeps the state's base idle; ELF
+        // 0x10BE9C..0x10C030): normal 9 + fidget 173 (hers), in the red her hurt idle + hurt fidget (motionStart). None at a
+        // full gauge or unleashed (Gene's 169 is both the unleashed idle and a full-gauge fidget, 11 / 171 fidgets of
+        // both), nor where hers isn't there (his would play): there +0x2F7 becomes 1 at step 0. A weapon or a carried object
+        // still picks its own (it sets 3 after). The gauge: cHeatSys 0x5CB000, GetHeatLv 0x2A9BC0 (full = +4 >= +0xC),
+        // unleashed = its byte +0x10.
         constexpr uint32_t kIdlePhase = 0x0010BE18u, kWalkPhase = 0x0010C300u, kRunPhase = 0x0010C5A8u, kStep = 0x2F6u,
-                           kSub = 0x2F7u;
-        void baseIdleOnly(uint8_t *rdram, uint32_t player)
+                           kSub = 0x2F7u, kHeat = 0x005CB000u;
+        bool critical(const uint8_t *rdram);
+        void fidgetRule(uint8_t *rdram, uint32_t player)
         {
             uint8_t *step = rdram + ((player + kStep) & PS2_RAM_MASK), *sub = rdram + ((player + kSub) & PS2_RAM_MASK);
-            if (*step == 0u)
+            if (*step != 0u)
+                return;
+            float gauge, full;
+            std::memcpy(&gauge, rdram + kHeat + 4u, 4);
+            std::memcpy(&full, rdram + kHeat + 0xCu, 4);
+            const bool heat = !(gauge < full) || rdram[kHeat + 0x10u] != 0u;
+            if (heat || !(critical(rdram) ? g_hurt[3] != 0u : g_ownFidget))
                 *sub = 1u;
         }
 
@@ -227,6 +262,7 @@ namespace kamite::olivia_player
             Idle,
             Walk,
             Run,
+            Fidget,
         };
         struct Slot
         {
@@ -242,8 +278,9 @@ namespace kamite::olivia_player
                 uint32_t entry;
                 Kind kind;
                 bool hurt;
-            } kSlots[] = {{9u, Kind::Idle, false}, {21u, Kind::Walk, false}, {25u, Kind::Run, false}, {428u, Kind::Run, false},
-                          {g_hurt[0], Kind::Walk, true}, {g_hurt[1], Kind::Run, true}, {g_hurt[2], Kind::Idle, true}};
+            } kSlots[] = {{9u, Kind::Idle, false},  {21u, Kind::Walk, false},      {25u, Kind::Run, false},
+                          {428u, Kind::Run, false}, {173u, Kind::Fidget, false}, {g_hurt[0], Kind::Walk, true},
+                          {g_hurt[1], Kind::Run, true}, {g_hurt[2], Kind::Idle, true}, {g_hurt[3], Kind::Fidget, true}};
             if (motion == 0u)
                 return {};
             for (const auto &s : kSlots)
@@ -255,11 +292,13 @@ namespace kamite::olivia_player
         // as the run: they're the same loop for her).
         uint32_t entryFor(const Slot &from, bool hurt)
         {
-            const uint32_t injured = g_hurt[from.kind == Kind::Idle ? 2 : from.kind == Kind::Walk ? 0 : 1];
+            const int k = from.kind == Kind::Walk ? 0 : from.kind == Kind::Run ? 1 : from.kind == Kind::Idle ? 2 : 3;
+            const uint32_t injured = g_hurt[k], normal = std::array<uint32_t, 4>{21u, 25u, 9u, 173u}[static_cast<size_t>(k)];
             if (hurt == from.hurt || (hurt && !injured))
                 return from.entry;
-            return hurt ? injured : from.kind == Kind::Idle ? 9u : from.kind == Kind::Walk ? 21u : 25u;
+            return hurt ? injured : normal;
         }
+        bool walkOrRun(Kind k) { return k == Kind::Walk || k == Kind::Run; }
 
         // A loop's gait: where foot targets 20 / 24 land (a target 2 cm over its lowest after 5 cm up, quarter frames),
         // alternating; the stride's phase is 0 at a 20 touchdown, 0.5 at a 24 one, linear between.
@@ -353,6 +392,19 @@ namespace kamite::olivia_player
             if (obj == 0u || obj != playerObj(rdram) || !inRam(obj, kClock + 4u))
                 return;
             const uint32_t pack = rd32(rdram, obj + kPack);
+            // Her third taunt (K, Dec 1): the game picks Gene's 139 or 551 (irand & 1, mode 0 phase 10 0x114498); one time
+            // in three hers instead, so each is 1 in 3 (our own numbers: the game's sequence stays its own).
+            if (g_taunt3 && (GPR_U32(ctx, 5) == packEntry(rdram, pack, 139u) || GPR_U32(ctx, 5) == packEntry(rdram, pack, 551u)))
+            {
+                static std::minstd_rand rng(static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
+                const uint32_t m = packEntry(rdram, pack, g_taunt3), q = packEntry(rdram, pack, g_taunt3 + 1u);
+                if (m && q && rng() % 3u == 0u)
+                {
+                    SET_GPR_U32(ctx, 5, m);
+                    SET_GPR_U32(ctx, 6, q);
+                }
+                return;
+            }
             const Slot from = slotOf(rdram, pack, GPR_U32(ctx, 5));
             if (from.kind == Kind::None)
                 return;
@@ -370,7 +422,7 @@ namespace kamite::olivia_player
             // From one of her walks / runs into another: where her stride is.
             const uint32_t now = rd32(rdram, obj + kMotion);
             const Slot was = slotOf(rdram, pack, now);
-            if (from.kind == Kind::Idle || was.kind == Kind::None || was.kind == Kind::Idle || now == mot || ctx->f[12] != 0.0f)
+            if (!walkOrRun(from.kind) || !walkOrRun(was.kind) || now == mot || ctx->f[12] != 0.0f)
                 return;
             const Gait &a = gaitOf(rdram, now);
             if (!a.ok)
@@ -416,7 +468,7 @@ namespace kamite::olivia_player
                 return;
             const uint32_t pack = rd32(rdram, obj + kPack), now = rd32(rdram, obj + kMotion);
             const Slot is = slotOf(rdram, pack, now);
-            if (is.kind == Kind::None)
+            if (is.kind == Kind::None || is.kind == Kind::Fidget) // a fidget plays out: a one-off
                 return;
             const uint32_t want = entryFor(is, critical(rdram));
             if (want == is.entry)
@@ -430,7 +482,7 @@ namespace kamite::olivia_player
             const uint32_t obj = GPR_U32(ctx, 4);
             if (obj == 0u || obj != playerObj(rdram) || !inRam(obj, kClock + 4u))
                 return;
-            baseIdleOnly(rdram, obj);
+            fidgetRule(rdram, obj);
             stateFlip(rdram, ctx, runtime);
         }
 
@@ -470,6 +522,8 @@ namespace kamite::olivia_player
             if (!readFile(dir / (std::string(kTaunts[k]) + ".mot"), in.tauntMot[k]) || !readFile(dir / (std::string(kTaunts[k]) + ".seq"), in.tauntSeq[k]))
                 in.tauntMot[k].clear(), in.tauntSeq[k].clear();
         }
+        // Each added motion's role, in the order they're added (Built::appended).
+        std::vector<Role> roles;
         for (const LoopPick &pick : kLoops)
         {
             Inputs::Loop loop;
@@ -478,8 +532,22 @@ namespace kamite::olivia_player
             if (!readPair(pick.file, pick.entry, loop.mot, loop.seq) || fnv(loop.mot) != pick.hash)
             {
                 KM_WARN(Boot, "olivia: " << pick.file << " #" << pick.entry << " is not the one her loop expects; left out");
-                loop.mot.clear(); // kept, so the critical health loops keep their order (an empty one isn't made)
+                loop.mot.clear(); // an empty one isn't made
             }
+            if (pick.slot == kAppend)
+                roles.push_back(pick.match == 21 ? Role::HurtWalk : Role::HurtRun);
+            in.loops.push_back(std::move(loop));
+        }
+        for (const OwnPick &pick : kOwn)
+        {
+            Inputs::Loop loop;
+            loop.slot = pick.slot;
+            loop.asIs = true;
+            const auto dir = kamite::paths::resources() / "olivia";
+            if (!readFile(dir / (std::string(pick.name) + ".mot"), loop.mot) || !readFile(dir / (std::string(pick.name) + ".seq"), loop.seq))
+                loop.mot.clear(), loop.seq.clear();
+            if (pick.slot == kAppend)
+                roles.push_back(pick.role);
             in.loops.push_back(std::move(loop));
         }
         if (!readDisc("pl/pl00.dat", in.pl00) || !readDisc("em/ema0.dat", in.ema0) ||
@@ -514,8 +582,19 @@ namespace kamite::olivia_player
         g_ratio = built.ratio;
         g_active = true;
         FunctionHooks::instance().observeEntry(kGetMeshPtr, "olivia_coat", &hideCoatNodes);
-        for (size_t k = 0; k < built.appended.size() && k < std::size(g_hurt); ++k)
-            g_hurt[k] = built.appended[k];
+        for (size_t k = 0; k < built.appended.size() && k < roles.size(); ++k)
+            switch (roles[k])
+            {
+            case Role::HurtWalk: g_hurt[0] = built.appended[k]; break;
+            case Role::HurtRun: g_hurt[1] = built.appended[k]; break;
+            case Role::HurtIdle: g_hurt[2] = built.appended[k]; break;
+            case Role::HurtFidget: g_hurt[3] = built.appended[k]; break;
+            case Role::Taunt3: g_taunt3 = built.appended[k]; break;
+            case Role::None: break;
+            }
+        for (size_t k = 0; k < std::size(kOwn); ++k)
+            if (kOwn[k].slot == 173u)
+                g_ownFidget = built.rates.size() == in.loops.size() && built.rates[std::size(kLoops) + k] > 0.0f;
         if (built.loops > 0)
         {
             FunctionHooks::instance().observeEntry(kIdlePhase, "olivia_idle", &idleEntry);

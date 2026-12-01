@@ -1,9 +1,16 @@
-"""Playable Olivia's taunts (K, Nov 30): a Mixamo clip -> a MOT on her 30-bone skeleton laid out like Gene's taunts
-(pl00 139 / 551: the same bones and channels) + its SEQ. olivia_player_build puts them in place of his two taunts
-(resources/olivia/*.mot / *.seq; the game picks one of the two at random each time, claude/later.md "Olivia's taunts").
+"""Playable Olivia's taunts (K, Nov 30), fidgets and loops (K, Dec 1): a Mixamo clip -> a MOT on her 30-bone skeleton
+laid out like Gene's taunts (pl00 139 / 551: the same bones and channels) + its SEQ. olivia_player_build puts them in
+place of his (resources/olivia/*.mot / *.seq; claude/later.md "Olivia's taunts", claude/olivia-locomotion.md).
 
     python -I tools/models/olivia_taunt.py <clip.fbx> <extracted em/ema0.dat> <out.mot> <out.seq>
-        --voice <sound id> --voice-frame <frame> [--upright] [--tolerance 0.004] [--report <hands.txt>]
+        [--kind taunt|fidget|loop] [--voice <sound id> --voice-frame <frame>] [--upright] [--tolerance 0.004]
+        [--report <hands.txt>]
+
+--kind taunt (the default): the taunt's windows below. fidget: a one-off in the idle (Gene's pl00 173 slot): no windows,
+only the hands and footsteps. loop: as fidget, the MOT flagged as a loop (her hurt idle; the clip must loop seamlessly).
+resources/olivia: threatening (--voice 230 --voice-frame 24 --upright), loser (--voice 218 --voice-frame 19),
+crazy_gesture (taunt, no voice), look_around / injured_fidget (fidget), injured_idle (loop); Mixamo clips of the same
+names (Threatening, Loser, Taunt - Crazy Gesture, Fidget - Look Around, Injured Idle - Fidget, Injured Idle).
 
 Needs Blender's Python module (pip install bpy), numpy and scipy. The retarget is the one K saw in the previews (Nov
 30): each bone's world rotation relative to the clip's rest (both T-poses) carried over, her own bone lengths, the
@@ -152,7 +159,7 @@ def upright(seq, RB):
     return theta
 
 
-def build_mot(seq, tol):
+def build_mot(seq, tol, loop=0):
     n = len(seq)
     recs = [(255, c, 0, ('const', 0.0)) for c in range(3)]
     for c in range(3):
@@ -168,7 +175,7 @@ def build_mot(seq, tol):
     for b in (27, 28):
         recs += [(b, c, 0, ('const', 0.0)) for c in range(3)]
     recs.sort(key=lambda r: (r[0] if r[0] != 255 else -1, r[1]))
-    return write_mot(n, 0, recs)
+    return write_mot(n, loop, recs)
 
 
 def touchdowns(y, up=0.03, near=0.01):
@@ -227,6 +234,9 @@ def main(argv):
     opt = lambda k, d: (args.pop(args.index(k) + 1), args.remove(k))[0] if k in args else d
     tol = float(opt('--tolerance', 0.004)); voice = int(opt('--voice', -1)); vframe = int(opt('--voice-frame', 0))
     report = opt('--report', None)
+    kind = opt('--kind', 'taunt')
+    if kind not in ('taunt', 'fidget', 'loop'):
+        raise SystemExit('--kind: taunt, fidget or loop')
     up = '--upright' in args
     if up:
         args.remove('--upright')
@@ -236,16 +246,17 @@ def main(argv):
     seq, frames, s = retarget(names, bind, mats, fps, bones, RB)
     lean0 = math.degrees(float(lean(seq, RB).mean()))
     theta = upright(seq, RB) if up else 0.0
-    mot = build_mot(seq, tol)
+    mot = build_mot(seq, tol, 1 if kind == 'loop' else 0)
     Mot(mot)
     n = len(seq)
     steps = sorted(touchdowns(np.array([fr['ank'][20][1] for fr in seq])) + touchdowns(np.array([fr['ank'][24][1] for fr in seq])))
     sounds = ([(vframe, voice)] if voice >= 0 else []) + [(f, FOOTSTEP) for f in steps]
     wins = hand_windows(names, mats, frames)
-    attacks = [(0, n, 0x50), (CANCEL, n, 0x20), (ANGER[0], ANGER[1], 0x01)] + [(a, b, bits) for a, b, bits, _, _ in wins]
+    windows = [(0, n, 0x50), (CANCEL, n, 0x20), (ANGER[0], ANGER[1], 0x01)] if kind == 'taunt' else []
+    attacks = windows + [(a, b, bits) for a, b, bits, _, _ in wins]
     seqb = write_seq(n, sounds, attacks)
     open(out_mot, 'wb').write(mot); open(out_seq, 'wb').write(seqb)
-    lines = ['%s: %d frames at 30 FPS (%d at %g), size x%.3f; %d bytes MOT, %d bytes SEQ' % (os.path.basename(clip), n, len(mats), fps, s, len(mot), len(seqb)),
+    lines = ['%s (%s): %d frames at 30 FPS (%d at %g), size x%.3f; %d bytes MOT, %d bytes SEQ' % (os.path.basename(clip), kind, n, len(mats), fps, s, len(mot), len(seqb)),
              'sideways lean (mean) %.1f deg%s' % (lean0, ', turned upright by %.1f deg' % math.degrees(theta) if up else ''),
              'footsteps: %s' % steps] + ['hand %s shape %02d: frames %d-%d' % (side, k, a, b) for a, b, _, side, k in wins]
     print('\n'.join(lines))

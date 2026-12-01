@@ -1115,12 +1115,13 @@ namespace kamite::olivia_player
                 ++out.taunts;
             }
         }
-        // Her loops (idle, walk, run, back-pedal, the Tension idles; the critical health ones added after his entries):
-        // the women's motions in his loops' layout. The rates first, from his motions as edited for her above.
+        // Her loops (idle, walk, run, back-pedal, the Tension idles, her fidget; the critical health ones and a third taunt
+        // added after his entries): the women's motions in his loops' layout, hers made for her as they are. The rates
+        // first, from his motions as edited for her above.
         for (const Inputs::Loop &l : in.loops)
         {
-            float rate = l.rate, his = 0.0f, hers = 0.0f;
-            if (l.match >= 0)
+            float rate = l.asIs ? 1.0f : l.rate, his = 0.0f, hers = 0.0f;
+            if (l.match >= 0 && !l.asIs)
                 rate = static_cast<size_t>(l.match) < pl.size() && entryIs(pl[l.match], "MOT") && groundSpeed(pl[l.match].bytes, his) &&
                                groundSpeed(l.mot, hers) && hers > 1e-6f && his > 1e-6f
                            ? his / hers
@@ -1132,8 +1133,16 @@ namespace kamite::olivia_player
             const Inputs::Loop &l = in.loops[k];
             const bool append = l.slot == Inputs::Loop::kAppend;
             Bytes mot, seq;
-            const bool made = out.rates[k] > 0.0f && asLoop(l.mot, mot) && loopSeq(l.seq, r16(mot, 4), out.rates[k], seq) &&
-                              (append || (l.slot + 1 < pl.size() && entryIs(pl[l.slot], "MOT") && entryIs(pl[l.slot + 1], "SEQ")));
+            bool ready;
+            if (l.asIs)
+            {
+                ready = mot_sample::valid(l.mot.data(), l.mot.size()) && l.seq.size() >= 0x20 && std::memcmp(l.seq.data(), "SEQ", 4) == 0;
+                if (ready)
+                    mot = l.mot, seq = l.seq;
+            }
+            else
+                ready = out.rates[k] > 0.0f && asLoop(l.mot, mot) && loopSeq(l.seq, r16(mot, 4), out.rates[k], seq);
+            const bool made = ready && (append || (l.slot + 1 < pl.size() && entryIs(pl[l.slot], "MOT") && entryIs(pl[l.slot + 1], "SEQ")));
             if (!made)
                 out.rates[k] = 0.0f;
             if (append)
