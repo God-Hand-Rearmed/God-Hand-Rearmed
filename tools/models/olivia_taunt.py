@@ -1,4 +1,4 @@
-"""Playable Olivia's taunts (K, Nov 30), fidgets and loops (K, Dec 1): a Mixamo clip -> a MOT on her 30-bone skeleton
+"""Playable Olivia's taunts (K, Nov 30), fidgets and loops (K, Dec 1): an FBX clip -> a MOT on her 30-bone skeleton
 laid out like Gene's taunts (pl00 139 / 551: the same bones and channels) + its SEQ. olivia_player_build puts them in
 place of his (resources/olivia/*.mot / *.seq; claude/later.md "Olivia's taunts", claude/olivia-locomotion.md).
 
@@ -10,16 +10,19 @@ place of his (resources/olivia/*.mot / *.seq; claude/later.md "Olivia's taunts",
 only the hands and footsteps. loop: as fidget, the MOT flagged as a loop (her hurt idle; the clip must loop seamlessly).
 --trim a:b keeps the clip's frames a..b (at 30 FPS): a fidget without the clip's still pose at its ends (K, Dec 1).
 --stance: her legs step from her idle's stance into the clip's at its start and back at its end (stance_steps).
---slide: a foot that lifts slides instead, slower (slide_steps). Toes stay on the floor where the clip's are.
+--slide: a foot that lifts slides instead, slower (slide_steps). Toes stay on the floor where the clip's are, no
+higher than flat there.
 resources/olivia: threatening (--voice 230 --voice-frame 24 --upright), loser (--voice 218 --voice-frame 19),
 crazy_gesture (taunt, no voice), look_around / injured_fidget (fidget), injured_idle (loop).
 
 Needs Blender's Python module (pip install bpy), numpy and scipy. The retarget is the one K saw in the previews (Nov
 30): each bone's world rotation relative to the clip's rest (both T-poses) carried over, her own bone lengths, the
 hips' joint midpoint from the clip scaled by leg length. The legs are the clip's own through the game's leg IK: the
-foot targets (20 / 24) get the clip's ankles in model space (y on Gene's convention: a planted foot's target sits
-0.091 m under the ankle, 0.034 for her), their rotation the foot's in model space, the thighs' rotations as hints; the
-knees are left to the IK. Keys at 30 FPS (every 2nd frame of a 60 FPS clip), no loop. --upright (Threatening; K, Nov 30:
+foot targets (20 / 24) are her toe joints (21 / 25) in model space where her ankles are the clip's and her feet turned
+as the clip's (the game aims the leg so the toe joint reaches the target: the thighs' records carry the IK flag, so
+func_00152448 marks the thigh 0x6000 and IK_InverseKinematics 0x152A20 puts the ankle at the target less the foot's
+turn x the toe's offset, cModel_aimIkPart 0x153808; a planted foot's target at her toe's height, 0.033), their
+rotation the foot's in model space, the thighs' rotations as hints; the knees are left to the IK. Keys at 30 FPS (every 2nd frame of a 60 FPS clip), no loop. --upright (Threatening; K, Nov 30:
 "weirdly tilted", picked C): her pelvis and upper body turned as one about the forward axis, about the point between
 her feet, by the clip's mean sideways lean (her feet to her head), so she stands upright over her feet (the point between
 them then under her origin); the sway stays.
@@ -38,7 +41,6 @@ from npc_motion import fit_channel, write_mot
 
 A = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)  # Blender (Z up, faces -Y) -> the game (Y up, faces +Z)
 M_ = 'mixamorig:'
-TARGET_DROP = 0.091     # Gene's motions: a planted foot target at y 0.044 with his ankle at 0.135
 ANGER = (50, 51)        # both of Gene's taunts
 CANCEL = 15             # bit 0x20 from here, as both of his
 FOOTSTEP = 70           # Gene's walk / run / taunt footstep sound
@@ -122,14 +124,24 @@ def retarget(names, bind, mats, fps, bones, RB):
         ank = {20: s * P(f, 'RightFoot'), 24: s * P(f, 'LeftFoot')}
         for k in ank:
             ank[k][1] += lift
-        # Toes on the floor where the clip's are (K, Dec 1: her left foot floated in Injured Idle, on its toes in the
-        # clip): her ankle lowered until her toe joint is at its rest height, her foot keeping the clip's turn.
+        # The targets: her toe joints, her ankle where the clip's is, her foot at the clip's turn ('ank' below).
+        tgt = {}
         for k, toe, name in ((20, 21, 'RightToeBase'), (24, 25, 'LeftToeBase')):
+            t = ank[k] + W[k] @ (RB[toe] - RB[k])
+            # Toes on the floor where the clip's are (K, Dec 1: her left foot floated in Injured Idle, on its toes in
+            # the clip; its toes sprang up): the toe joint at its rest height, the toe at most flat (it may not point up).
             if s * (P(f, name)[1] - toe_rest[name]) < TOE_GROUNDED:
-                drop = (ank[k] + W[k] @ (RB[toe] - RB[k]))[1] - RB[toe][1]
-                if drop > 0.0:
-                    ank[k][1] -= drop
-        out.append(dict(E=E, hips=hips, ank=ank))
+                t[1] = RB[toe][1]
+                up = lambda x: (W[k] @ Rot.from_euler('x', x).as_matrix() @ np.array([0.0, 0.0, 1.0]))[1]
+                x = E[toe][0]
+                if up(x) > 0.0 and up(0.0) <= 0.0:
+                    lo, hi = x, 0.0                           # up(lo) > 0 >= up(hi)
+                    for _ in range(40):
+                        mid = (lo + hi) / 2.0
+                        lo, hi = (mid, hi) if up(mid) > 0.0 else (lo, mid)
+                    E[toe] = np.array([hi, 0.0, 0.0])
+            tgt[k] = t
+        out.append(dict(E=E, hips=hips, ank=tgt))
     # her hips start over the origin (x / z): the blend from her idle doesn't slide her
     o = out[0]['hips'].copy(); o[1] = 0.0
     for fr in out:
@@ -175,12 +187,12 @@ WOMEN_IDLE = 1065       # her idle (em00): the women's
 
 
 def idle_stance(em00):
-    """Her idle's frame 0 (em00 WOMEN_IDLE): the feet (ankles on this tool's terms, their model-space turn) and the
-    hips' height: the stance the game blends her from and back to."""
+    """Her idle's frame 0 (em00 WOMEN_IDLE): the feet (their targets, their model-space turn) and the hips' height:
+    the stance the game blends her from and back to."""
     M = Mot(dat_read(open(em00, 'rb').read())[WOMEN_IDLE][1])
     ch = {(r.bone, r.component): r for r in M.records if not r.sentinel}
     g = lambda b, c: ch[(b, c)].sample(0) if (b, c) in ch else 0.0
-    ank = {k: np.array([g(k, 0), g(k, 1) + TARGET_DROP, g(k, 2)]) for k in (20, 24)}
+    ank = {k: np.array([g(k, 0), g(k, 1), g(k, 2)]) for k in (20, 24)}
     turn = {k: np.array([g(k, 3 + c) for c in range(3)]) for k in (20, 24)}
     return ank, turn, g(0, 1)
 
@@ -279,7 +291,7 @@ def build_mot(seq, tol, loop=0):
             recs.append((b, 3 + c, 1 if b in (18, 22) else 0, fit_channel(arr[:, c], False, tol)))
     for b in (20, 24):
         for c in range(3):
-            v = np.array([fr['ank'][b][c] - (TARGET_DROP if c == 1 else 0.0) for fr in seq])
+            v = np.array([fr['ank'][b][c] for fr in seq])
             recs.append((b, c, 0, fit_channel(v, False, 0.002)))
     for b in (27, 28):
         recs += [(b, c, 0, ('const', 0.0)) for c in range(3)]

@@ -1396,9 +1396,10 @@ namespace kamite::strafing_tiger
             return;
         }
         g_ready = buildSides();
-        if (!runtime.hasFunction(kMoveMotion) || !(g_moveInner = runtime.lookupFunction(kMoveMotion)) ||
-            !FunctionHooks::instance().replace(kMoveMotion, "moveMotion (Strafing Tiger run pace)", &moveMotionWrapped,
-                                               ReplacementStatus::Native, "Strafing Tiger's run pace toward 3 / 9; 1 = the original"))
+        // Behind its entry observers (Olivia's root base, olivia_player.cpp, observes it later: a plain replace left
+        // her observer out of the slot).
+        if (!(g_moveInner = FunctionHooks::instance().replaceBehindObservers(kMoveMotion, "moveMotion (Strafing Tiger run pace)", &moveMotionWrapped,
+                                                                            ReplacementStatus::Native, "Strafing Tiger's run pace toward 3 / 9; 1 = the original")))
         {
             g_moveInner = nullptr;
             KM_WARN(Game, "Strafing Tiger: moveMotion (0x157C18) is not hookable: the run keeps his pace");
