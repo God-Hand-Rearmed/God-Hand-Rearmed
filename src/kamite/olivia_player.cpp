@@ -62,7 +62,6 @@ namespace kamite::olivia_player
             {9, "em/em00.dat", 1065, 0x76CF65C9u, -1},   // idle: the women's (also on the Techniques screen)
             {167, "em/em52.dat", 2362, 0x4520AB56u, -1}, // idle at a full Tension gauge: Shannon's
             {169, "em/em00.dat", 1065, 0x76CF65C9u, -1}, // idle unleashed: the women's (K: for now)
-            {23, "em/em00.dat", 1069, 0x99EF4D37u, 23},  // back-pedal: the women's back-walk
         };
         // Her own motions (resources/olivia, tools/models/olivia_taunt.py; K's clips and picks, Dec 1), in Gene's slots or
         // added after his entries (picked by motionStart below), with `match` as above (`rate` x the matched one).
@@ -70,6 +69,7 @@ namespace kamite::olivia_player
         {
             None,
             GaugeWalk,
+            GaugeBack,
             HurtWalk,
             HurtRun,
             HurtBack,
@@ -77,6 +77,7 @@ namespace kamite::olivia_player
             HurtIdle,
             Fidget,
             GaugeFidget,
+            UnleashedFidget,
             HurtFidget,
             Taunt3,
         };
@@ -91,28 +92,30 @@ namespace kamite::olivia_player
         constexpr OwnPick kOwn[] = {
             {21, "walk", Role::None, 21, 1.0f},
             {25, "run", Role::None, 25, 1.0f},
-            {428, "sprint", Role::None, 25, 1.0f}, // after a dash and every run unleashed (pace 1.6: the sprint)
+            {428, "sprint", Role::None, 25, 1.0f}, // after a dash and every run unleashed (pace 1.6), in the red too
+            {23, "back", Role::None, 23, 1.0f},    // her walk backwards, at Gene's one speed (K: no walk / run split)
             {kAppend, "gauge_walk", Role::GaugeWalk, 21, 1.0f},
+            {kAppend, "gauge_back", Role::GaugeBack, 23, 1.0f}, // her gauge walk backwards
             {kAppend, "hurt_walk", Role::HurtWalk, 21, 1.0f},
-            {kAppend, "hurt_run", Role::HurtRun, 25, 1.0f}, // the run and the sprint in the red
+            {kAppend, "hurt_run", Role::HurtRun, 25, 1.0f},
             {kAppend, "hurt_back", Role::HurtBack, 23, 1.0f},
             {kAppend, "hurt_back_walk", Role::HurtBackWalk, 23, 0.5f}, // K: half the back-pedal at a small push
             {kAppend, "injured_idle", Role::HurtIdle, -1, 1.0f},
             {173, "look_around", Role::Fidget, -1, 1.0f},
             {kAppend, "fidget_angry", Role::Fidget, -1, 1.0f},
-            {kAppend, "fidget_bashful", Role::Fidget, -1, 1.0f},
-            {kAppend, "fidget_excited", Role::Fidget, -1, 1.0f},
             {kAppend, "fidget_thinking", Role::Fidget, -1, 1.0f},
-            {kAppend, "gauge_fidget_jumps", Role::GaugeFidget, -1, 1.0f},
+            {kAppend, "gauge_fidget_excited", Role::GaugeFidget, -1, 1.0f},
             {kAppend, "gauge_fidget_dance", Role::GaugeFidget, -1, 1.0f},
+            {kAppend, "unleashed_fidget_jumps", Role::UnleashedFidget, -1, 1.0f},
             {kAppend, "injured_fidget", Role::HurtFidget, -1, 1.0f},
             {kAppend, "crazy_gesture", Role::Taunt3, -1, 1.0f},
         };
-        // The entries her motions got (0: not made); fidget lists: 0 normal, 1 full gauge or unleashed, 2 critical health.
+        // The entries her motions got (0: not made); fidget lists: 0 normal, 1 full gauge, 2 critical health, 3 unleashed.
         struct Her
         {
-            uint32_t gaugeWalk = 0u, hurtWalk = 0u, hurtRun = 0u, hurtBack = 0u, hurtBackWalk = 0u, hurtIdle = 0u, taunt3 = 0u;
-            std::vector<uint32_t> fidgets[3];
+            uint32_t gaugeWalk = 0u, gaugeBack = 0u, hurtWalk = 0u, hurtRun = 0u, hurtBack = 0u, hurtBackWalk = 0u, hurtIdle = 0u,
+                     taunt3 = 0u;
+            std::vector<uint32_t> fidgets[4];
             bool any = false; // a loop or fidget that the hooks pick
         };
         Her g_her;
@@ -228,10 +231,11 @@ namespace kamite::olivia_player
         //   red corners (cCockPlBar's trans 0x143420..0x143458: cCoreSave_getVital / getVitalMax < 0.2f; the save
         //   *(0x569B70), vital +0x84, max +0x80, 100 each without it); the gauge = cHeatSys 0x5CB000 (full: +4 >= +0xC,
         //   GetHeatLv 0x2A9BC0; unleashed: its byte +0x10). K's priority: unleashed > critical health > full gauge (her
-        //   gauge walk unleashed even in the red, the hurt walk in the red, the gauge walk at a full gauge); the run /
-        //   sprint / back-pedal have no gauge ones, so only the red swaps them (not while unleashed). In the red the
-        //   back-pedal is her back-walk at a small push, the back-run at a full one: the stick's +0x60C under 10000.0f,
-        //   the game's own walk / run line (the walk 0x10C550, the run 0x10C8B4, the chooser 0x1243CC);
+        //   gauge walk / back-pedal unleashed even in the red, the hurt ones in the red, the gauge ones at a full gauge);
+        //   the run has no gauge one, so only the red swaps it (not while unleashed); the sprint has no hurt one yet
+        //   (K: her sprint in the red for now). Her back-pedals outside the red are one speed at any push, as Gene's
+        //   (K); in the red, her back-walk at a small push, the back-run at a full one: the stick's +0x60C under
+        //   10000.0f, the game's own walk / run line (the walk 0x10C550, the run 0x10C8B4, the chooser 0x1243CC);
         // - her fidgets: when the idle's step 0 starts one for the player (+0x2F7 == 2 at its call, ra 0x10C0E4; the game
         //   rolls when, as for Gene: 1 in 2 on entering the idle, two loops without after one, then 1 in 4 a loop end;
         //   ELF 0x10BE9C..0x10C030, 0x10C1D0..0x10C234), one of the state's list at random (ours; the game's rolls are its
@@ -272,10 +276,10 @@ namespace kamite::olivia_player
             s.small = stick < kRunStick;
             return s;
         }
-        // The state's fidget list: 0 normal, 1 full gauge or unleashed, 2 critical health (only from the normal idle).
+        // The state's fidget list: 0 normal, 1 full gauge, 2 critical health (only from the normal idle), 3 unleashed.
         const std::vector<uint32_t> &fidgetsFor(const State &s)
         {
-            return g_her.fidgets[s.unleashed || s.full ? 1 : s.red ? 2 : 0];
+            return g_her.fidgets[s.unleashed ? 3 : s.full ? 1 : s.red ? 2 : 0];
         }
         // At the idle's step 0 (a0 = the player): where the state has none of hers, no fidget (+0x2F7 = 1: the state's
         // base idle; Gene's would play). A weapon or a carried object still picks its own (it sets 3 after).
@@ -305,8 +309,6 @@ namespace kamite::olivia_player
             Back,
             Fidget,
         };
-        // Whether the game last asked for the sprint (428) rather than the run (25): her hurt run stands in for both.
-        bool g_sprint = false;
         struct Slot
         {
             uint32_t entry = 0u;
@@ -326,8 +328,9 @@ namespace kamite::olivia_player
                                                        {23u, Kind::Back},
                                                        {g_her.hurtIdle, Kind::Idle},
                                                        {g_her.gaugeWalk, Kind::Walk},
+                                                       {g_her.gaugeBack, Kind::Back},
                                                        {g_her.hurtWalk, Kind::Walk},
-                                                       {g_her.hurtRun, g_sprint ? Kind::Sprint : Kind::Run},
+                                                       {g_her.hurtRun, Kind::Run},
                                                        {g_her.hurtBack, Kind::Back},
                                                        {g_her.hurtBackWalk, Kind::Back}};
             for (const auto &[e, k] : fixed)
@@ -354,11 +357,9 @@ namespace kamite::olivia_player
                 return red ? or_(g_her.hurtWalk, 21u) : 21u;
             case Kind::Run:
                 return red ? or_(g_her.hurtRun, 25u) : 25u;
-            case Kind::Sprint:
-                return red ? or_(g_her.hurtRun, 428u) : 428u;
             case Kind::Back:
                 if (!red)
-                    return 23u;
+                    return s.unleashed || s.full ? or_(g_her.gaugeBack, 23u) : 23u;
                 return s.small && g_her.hurtBackWalk ? g_her.hurtBackWalk : or_(g_her.hurtBack, 23u);
             default:
                 return from.entry;
@@ -516,8 +517,6 @@ namespace kamite::olivia_player
                 }
                 return;
             }
-            if (GPR_U32(ctx, 5) == packEntry(rdram, pack, 25u) || GPR_U32(ctx, 5) == packEntry(rdram, pack, 428u))
-                g_sprint = GPR_U32(ctx, 5) == packEntry(rdram, pack, 428u) && packEntry(rdram, pack, 428u) != packEntry(rdram, pack, 25u);
             const Slot from = slotOf(rdram, pack, GPR_U32(ctx, 5));
             if (from.kind == Kind::None || from.kind == Kind::Fidget)
                 return;
@@ -634,7 +633,7 @@ namespace kamite::olivia_player
             stateFlip(rdram, ctx, runtime);
         }
 
-        // "em00 #1069 x1.42, walk x2.07, ..." for the log: each matched loop's rate (0: not made).
+        // "walk x1.6, run x2.16, ..." for the log: each matched loop's rate (0: not made).
         std::string rateText(const Built &built)
         {
             std::ostringstream o;
@@ -746,6 +745,7 @@ namespace kamite::olivia_player
             switch (pick.role)
             {
             case Role::GaugeWalk: g_her.gaugeWalk = e; break;
+            case Role::GaugeBack: g_her.gaugeBack = e; break;
             case Role::HurtWalk: g_her.hurtWalk = e; break;
             case Role::HurtRun: g_her.hurtRun = e; break;
             case Role::HurtBack: g_her.hurtBack = e; break;
@@ -754,6 +754,7 @@ namespace kamite::olivia_player
             case Role::Fidget: g_her.fidgets[0].push_back(e); break;
             case Role::GaugeFidget: g_her.fidgets[1].push_back(e); break;
             case Role::HurtFidget: g_her.fidgets[2].push_back(e); break;
+            case Role::UnleashedFidget: g_her.fidgets[3].push_back(e); break;
             case Role::Taunt3: g_her.taunt3 = e; break;
             case Role::None: break;
             }

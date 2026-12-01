@@ -4,21 +4,25 @@ place of his (resources/olivia/*.mot / *.seq; claude/later.md "Olivia's taunts",
 
     python -I tools/models/olivia_taunt.py <clip.fbx> <extracted em/ema0.dat> <out.mot> <out.seq>
         [--kind taunt|fidget|loop|walk] [--voice <sound id> --voice-frame <frame>] [--upright] [--trim <a>:<b>]
-        [--stance <extracted em/em00.dat>] [--slide] [--cycle <a>:<b>] [--speed <m/s>] [--tolerance 0.004]
+        [--stance <extracted em/em00.dat>] [--settle] [--slide] [--cycle <a>:<b>] [--speed <m/s>] [--reverse]
+        [--tolerance 0.004]
         [--report <hands.txt>]
 
 --kind taunt (the default): the taunt's windows below. fidget: a one-off in the idle (Gene's pl00 173 slot): no windows,
 only the hands and footsteps. loop: as fidget, the MOT flagged as a loop (her hurt idle; the clip must loop seamlessly).
 walk: a walk / run / back-pedal loop that travels on the root (walk_loop; --cycle a:b the clip's frames, --speed an
-in-place clip's speed): the build matches its pace to Gene's (olivia_player_build, Loop::match).
+in-place clip's speed, --reverse played backwards: a back-pedal): the build matches its pace to Gene's
+(olivia_player_build, Loop::match).
 --trim a:b keeps the clip's frames a..b (at 30 FPS): a fidget without the clip's still pose at its ends (K, Dec 1).
 --stance: her legs step from her idle's stance into the clip's at its start and back at its end (stance_steps).
+--settle (with --stance): the clip plays to its end, then she settles into her idle (settle) instead.
 --slide: a foot that lifts slides instead, slower (slide_steps). Toes stay on the floor where the clip's are, no
 higher than flat there.
 resources/olivia: threatening (--voice 230 --voice-frame 24 --upright), loser (--voice 218 --voice-frame 19),
-crazy_gesture (taunt, no voice), look_around / injured_fidget (fidget), injured_idle (loop); round 2 (K, Dec 1): walk,
-gauge_walk, run (--cycle 172:214), sprint (--cycle 425:454), hurt_walk, hurt_run, hurt_back, hurt_back_walk (walk),
-fidget_angry / bashful / excited / thinking, gauge_fidget_jumps / dance (fidget --stance).
+crazy_gesture (taunt, no voice), look_around / injured_fidget (fidget), injured_idle (loop); rounds 2-3 (K, Dec 1; the
+commands: the notes' k-pc/olivia-locomotion/build_round2.sh): walk, gauge_walk, run (--cycle 172:214), sprint, back /
+gauge_back (--reverse), hurt_walk, hurt_run, hurt_back, hurt_back_walk (walk); fidget_angry, fidget_thinking,
+gauge_fidget_excited / dance, unleashed_fidget_jumps (fidget --stance, all but thinking --settle).
 
 Needs Blender's Python module (pip install bpy), numpy and scipy. The retarget is the one K saw in the previews (Nov
 30): each bone's world rotation relative to the clip's rest (both T-poses) carried over, her own bone lengths, the
@@ -202,6 +206,44 @@ def idle_stance(em00):
     return ank, turn, g(0, 1)
 
 
+def idle_pose(em00):
+    """Her idle's frame 0 (em00 WOMEN_IDLE) as one of retarget's frames: every bone's turn, the hips, the feet."""
+    M = Mot(dat_read(open(em00, 'rb').read())[WOMEN_IDLE][1])
+    ch = {(r.bone, r.component): r for r in M.records if not r.sentinel}
+    g = lambda b, c: ch[(b, c)].sample(0) if (b, c) in ch else 0.0
+    E = {b: np.array([g(b, 3 + c) for c in range(3)]) if b in ROT3 else np.array([g(b, 3), 0.0, 0.0]) for b in ROT3 + ROT1}
+    return dict(E=E, hips=np.array([g(0, c) for c in range(3)]), ank={k: np.array([g(k, c) for c in range(3)]) for k in (20, 24)})
+
+
+def settle(seq, idle, k=STEP_FRAMES):
+    """--settle (with --stance; K, Dec 1: four fidgets "end a little abruptly because the final part of their animations
+    is clipped and blended back to the idle instead of playing closer to the end and then blending"): the clip plays
+    to its last frame, then k frames are added in which she settles into her idle's frame 0 (idle_pose): every bone
+    slerped, the hips eased, the feet stepping as stance_steps' do (right first, a lift on an arc). The game's blend into
+    the idle then starts from the pose it blends to."""
+    last = seq[-1]
+    windows = {20: (0.0, 0.6), 24: (0.4, 1.0)}
+    for i in range(1, k + 1):
+        u = i / float(k)
+        w = ease(u)
+        fr = dict(E={}, hips=last['hips'] + (idle['hips'] - last['hips']) * w, ank={})
+        for b in ROT3 + ROT1:
+            if b in ROT1:
+                fr['E'][b] = np.array([last['E'][b][0] + (idle['E'][b][0] - last['E'][b][0]) * w, 0.0, 0.0])
+            else:
+                fr['E'][b] = blend_turn(last['E'][b], idle['E'][b], w)
+        for foot, (lo, hi) in windows.items():
+            w_lin = min(max((u - lo) / (hi - lo), 0.0), 1.0)
+            wf = ease(w_lin)
+            dist = float(np.linalg.norm((idle['ank'][foot] - last['ank'][foot])[[0, 2]]))
+            lift = min(0.06, 0.15 * dist) if dist > 0.03 else 0.0
+            p = last['ank'][foot] + (idle['ank'][foot] - last['ank'][foot]) * wf
+            p[1] += lift * math.sin(math.pi * w_lin)
+            fr['ank'][foot] = p
+            fr['E'][foot] = blend_turn(last['E'][foot], idle['E'][foot], wf)
+        seq.append(fr)
+
+
 def ease(u):
     u = min(max(u, 0.0), 1.0)
     return u * u * (3.0 - 2.0 * u)
@@ -212,7 +254,7 @@ def blend_turn(a, b, w):
     return Slerp([0, 1], Rot.from_euler('xyz', [a, b]))(w).as_euler('xyz')
 
 
-def stance_steps(seq, stance, k=STEP_FRAMES):
+def stance_steps(seq, stance, k=STEP_FRAMES, ends=(False, True)):
     """--stance (K, Dec 1: her legs snapped from her idle into the clip's stance and back in the game's 1/3 s blend; her
     idle is the women's wide fighting stance, the clips stand feet together): the first / last k frames step her legs
     from her idle's stance into the clip's and back. A foot that moves more than 3 cm lifts on an arc (up to 6 cm), the
@@ -223,7 +265,7 @@ def stance_steps(seq, stance, k=STEP_FRAMES):
     if n < 2 * k + 2:
         return
     windows = {20: (0.0, 0.6), 24: (0.4, 1.0)}
-    for end in (False, True):
+    for end in ends:
         frames = [n - 1 - i for i in range(k)] if end else list(range(k))
         b = seq[n - 1 - k] if end else seq[k]                 # the clip's stance where the step hands over
         for i, f in enumerate(frames):
@@ -426,6 +468,9 @@ def main(argv):
         raise SystemExit('--kind: taunt, fidget, loop or walk')
     cycle = opt('--cycle', None)
     speed = opt('--speed', None)
+    reverse = '--reverse' in args
+    if reverse:
+        args.remove('--reverse')
     up = '--upright' in args
     if up:
         args.remove('--upright')
@@ -433,6 +478,9 @@ def main(argv):
     if slide:
         args.remove('--slide')
     stance = opt('--stance', None)
+    calm = '--settle' in args
+    if calm:
+        args.remove('--settle')
     trim = opt('--trim', None)
     clip, ema0, out_mot, out_seq = args[:4]
     names, bind, mats, fps = dump(os.path.abspath(clip))
@@ -442,14 +490,16 @@ def main(argv):
         mats = mats[a * step:b * step + 1]
     bones, RB = her_skeleton(ema0)
     if kind == 'walk':
-        return main_walk(clip, names, bind, mats, fps, bones, RB, cycle, speed, tol, out_mot, out_seq, report)
+        return main_walk(clip, names, bind, mats, fps, bones, RB, cycle, speed, tol, out_mot, out_seq, report, reverse)
     seq, frames, s = retarget(names, bind, mats, fps, bones, RB)
     lean0 = math.degrees(float(lean(seq, RB).mean()))
     theta = upright(seq, RB) if up else 0.0
     if slide:
         slide_steps(seq, kind == 'loop')
     if stance:
-        stance_steps(seq, idle_stance(stance))
+        stance_steps(seq, idle_stance(stance), ends=(False,) if calm else (False, True))
+        if calm:
+            settle(seq, idle_pose(stance))
     mot = build_mot(seq, tol, 1 if kind == 'loop' else 0)
     Mot(mot)
     n = len(seq)
@@ -468,9 +518,10 @@ def main(argv):
         open(report, 'w').write('\n'.join(lines) + '\n')
 
 
-def main_walk(clip, names, bind, mats, fps, bones, RB, cycle, speed, tol, out_mot, out_seq, report):
+def main_walk(clip, names, bind, mats, fps, bones, RB, cycle, speed, tol, out_mot, out_seq, report, reverse=False):
     a, b = (int(x) for x in cycle.split(':')) if cycle else (0, len(mats) - 1)
-    seq, _, s = retarget(names, bind, mats[a:b + 1], fps, bones, RB, step=1)
+    mats = mats[a:b + 1][::-1] if reverse else mats[a:b + 1]     # --reverse: the cycle played backwards
+    seq, _, s = retarget(names, bind, mats, fps, bones, RB, step=1)
     loop, root, src, v = walk_loop(seq, fps, {20: RB[21][1], 24: RB[25][1]}, None if speed is None else float(speed))
     mot = build_mot(loop, tol, 1, root)
     Mot(mot)
@@ -484,7 +535,7 @@ def main_walk(clip, names, bind, mats, fps, bones, RB, cycle, speed, tol, out_mo
                 air = False
                 if k >= N: steps.append(k - N)
     steps.sort()
-    wins = hand_windows(names, mats[a:b + 1], list(src))
+    wins = hand_windows(names, mats, list(src))
     seqb = write_seq(N + 1, [(f, FOOTSTEP) for f in steps], [(x, y, bits) for x, y, bits, _, _ in wins])
     open(out_mot, 'wb').write(mot); open(out_seq, 'wb').write(seqb)
     lines = ['%s (walk): clip frames %d-%d at %g -> a %d-frame loop at 30 FPS, size x%.3f; %.3f m/s at the clip\'s pace (%s); %d bytes MOT, %d bytes SEQ'
