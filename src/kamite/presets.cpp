@@ -48,7 +48,7 @@ namespace kamite::presets
             {"ModernAuto", {"1", "1", "1", "1"}},     // Toggle's Auto: no preset uses Toggle, so never counted
             {"ModernAutoHold", {"1", "1", "1", "1"}}, // the same [Game] ModernAuto key under Hold
             {"HoldMode", {"brawl", "brawl", "brawl", "brawl"}}, // Hold with Auto = Hold to Brawl (K, Nov 20)
-            {"PadStrafingTiger", {"0", "0", "0", "0"}}, // no preset plays Strafing Tiger (the controller's: its data row)
+            {"PadStrafingTiger", {"0", "0", "1", "0"}}, // Rearmed: Strafing Tiger, Sleazy Mode Modern Rambler (K, Dec 1)
             {"KbmControlStyle", {"classic", "classic", "tiger", "tiger"}}, // Remastered Classic Brawler (K, Nov 28); Rearmed up Strafing Tiger (K, Dec 1)
             {"KbmModernAuto", {"0", "0", "0", "0"}},
             {"MenuButtons", {"classic", "western", "western", "western"}}, // Classic: the PS2's own (K, Dec 1)

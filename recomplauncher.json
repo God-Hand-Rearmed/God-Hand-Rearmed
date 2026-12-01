@@ -200,7 +200,7 @@
             "Game/KbmModernAuto": "0",
             "Game/ControlStyle": "hold",
             "Game/HoldMode": "brawl",
-            "Game/PadStrafingTiger": "0",
+            "Game/PadStrafingTiger": "1",
             "Video/CameraPreset": "action",
             "Video/FieldOfView": "153",
             "Video/FightFieldOfView": "117",
