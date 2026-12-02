@@ -275,7 +275,9 @@ namespace kamite::options_screen
         // record 48, type 0x31) only plays with Gene as its owner in play: without one (the title screen) it hissed
         // (K, Nov 16). So, as Signal Style Switch does, record 48 is pointed at one line (type 0x30, +0x28 = the afd
         // entry: plays without an owner, like the title's narration) and put back 2 s later. pl00.afs lines 0..13 are the
-        // positive ones in pairs (Wow, Real!, Nice, I love it, Awesome, Cool, Well how?, Great); 14 is "Shit!".
+        // positive ones in pairs (Wow, Real!, Nice, I love it, Awesome, Cool, Well how?, Great); 14 is "Shit!". In each
+        // pair the odd line is the even one with an echo tail (decoded: the same waveform, 0.2-0.4 s longer); the preview
+        // plays the clean ones only (K, Dec 2).
         constexpr uint16_t kSeSpank = 0xF6u, kSePickupLine = 0xF8u;
         constexpr uint32_t kSeCallObj = 0x2CBA48u, kSeStop = 0x2CBBA0u; // cSnd_SeCall(snd, bank, id, obj, 0..), cSnd_SeStop
         constexpr uint32_t kPlayer = game::GameWork::address(game::GameWork::kPlayerObj); // Gene (0 on the title screen)
@@ -341,10 +343,12 @@ namespace kamite::options_screen
                     return;
                 }
                 static std::mt19937 random{std::random_device{}()};
-                int line = static_cast<int>(random() % kPositiveLines);
-                if (line == g_lastLine)
-                    line = (line + 1 + static_cast<int>(random() % (kPositiveLines - 1))) % kPositiveLines; // never twice
-                g_lastLine = line;
+                constexpr int kClean = kPositiveLines / 2; // lines 0, 2, .., 12
+                int pick = static_cast<int>(random() % kClean);
+                if (pick == g_lastLine)
+                    pick = (pick + 1 + static_cast<int>(random() % (kClean - 1))) % kClean; // never twice
+                g_lastLine = pick;
+                const int line = 2 * pick;
                 pointRecord(record, 0x30u, static_cast<uint16_t>(line));
                 g_pickupPatched = record;
                 g_pickupBackAt = nowMsSteady() + kRecordBackMs;

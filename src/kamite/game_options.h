@@ -34,6 +34,8 @@ namespace kamite
     void setVolumes(int music, int effects, int voices);
     // The Sound Effects volume's gain (any thread): for the port's own sounds (style_sfx).
     float effectsGain();
+    // The Voices volume's gain (any thread): for the port's own voice lines (taunt_voice, olivia_voice).
+    float voicesGain();
     // Game thread: every playing stream asks for its volume again, so a Music / Voices change is heard at once.
     void reapplyStreamVolumes(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
     // The F2 menu (any thread): Tension is Placable and Off the Cuff, live (the next R2 press).

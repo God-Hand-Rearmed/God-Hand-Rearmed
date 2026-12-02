@@ -1717,6 +1717,7 @@ namespace kamite
     }
 
     float effectsGain() { return g_effectsGain.load(std::memory_order_relaxed); }
+    float voicesGain() { return g_voicesGain.load(std::memory_order_relaxed); }
 
     void reapplyStreamVolumes(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {

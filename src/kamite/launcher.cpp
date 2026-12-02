@@ -19,6 +19,7 @@
 #include "kamite/mod_list.h"
 #include "kamite/mod_zip.h"
 #include "kamite/presets.h"
+#include "kamite/ses_bank.h"
 #include "kamite/settings_table.h"
 #include "kamite/version.h"
 #include "ps2_host_gamepads.h"
@@ -435,58 +436,6 @@ namespace kamite::launcher
         constexpr int kMenuSoundIds[4] = {0x164, 0x15E, 0x161, 0x160};
         constexpr float kMusicVolume = 0.6f; // under the player's volume
 
-        // A sound of the game's SE bank (.ses: "SES\0", f32 version; u32s at +0x10.. = sections: +0x10 the sound table
-        // (u32 count, then from +0x20 0x30-byte entries: +4 u16 tone, +0xF 0x80 = unused, +0x10 u8 volume 0..127), +0x20
-        // the tone table (16 bytes each: u32 offset into the sample data, u32 sample rate), +0x28 / +0x2C the sample
-        // data (PS-ADPCM)) as 16-bit mono PCM. False when the bank or the sound is not what that describes.
-        bool decodeSesSound(const std::vector<uint8_t> &ses, int id, std::vector<int16_t> &pcm, int &rate, float &volume)
-        {
-            auto u32 = [&](size_t o) -> uint32_t {
-                return o + 4 > ses.size() ? 0u : static_cast<uint32_t>(ses[o]) | (static_cast<uint32_t>(ses[o + 1]) << 8) |
-                                                 (static_cast<uint32_t>(ses[o + 2]) << 16) | (static_cast<uint32_t>(ses[o + 3]) << 24);
-            };
-            if (ses.size() < 0x40 || std::memcmp(ses.data(), "SES", 4) != 0)
-                return false;
-            const uint32_t table = u32(0x10), tones = u32(0x20), toneBytes = u32(0x24), data = u32(0x28), dataSize = u32(0x2C);
-            if (id < 0 || static_cast<uint32_t>(id) >= u32(table) || data + static_cast<uint64_t>(dataSize) > ses.size())
-                return false;
-            const size_t entry = table + 0x20 + 0x30 * static_cast<size_t>(id);
-            if (entry + 0x30 > ses.size() || (ses[entry + 0xF] & 0x80) != 0)
-                return false;
-            const uint32_t tone = static_cast<uint32_t>(ses[entry + 4]) | (static_cast<uint32_t>(ses[entry + 5]) << 8);
-            if (16ull * (tone + 1) > toneBytes)
-                return false;
-            const uint32_t offset = u32(tones + 16 * tone);
-            rate = static_cast<int>(u32(tones + 16 * tone + 4));
-            volume = std::clamp(static_cast<float>(ses[entry + 0x10]) / 127.0f, 0.0f, 1.0f);
-            if (rate < 4000 || rate > 96000 || offset >= dataSize)
-                return false;
-            // PS-ADPCM: 16-byte frames (shift | filter << 4, flags (bit 0: last frame), 14 bytes = 28 samples).
-            static constexpr int kFilter[5][2] = {{0, 0}, {60, 0}, {115, -52}, {98, -55}, {122, -60}};
-            int s1 = 0, s2 = 0;
-            pcm.clear();
-            for (size_t p = data + offset; p + 16 <= data + static_cast<size_t>(dataSize); p += 16)
-            {
-                const int shift = ses[p] & 15, filter = std::min(ses[p] >> 4, 4);
-                for (int i = 0; i < 28; ++i)
-                {
-                    const uint8_t b = ses[p + 2 + i / 2];
-                    int v = (i & 1) ? (b >> 4) : (b & 15);
-                    if (v > 7)
-                        v -= 16;
-                    v = shift <= 12 ? (v << 12) >> shift : 0;
-                    v += (s1 * kFilter[filter][0] + s2 * kFilter[filter][1]) >> 6; // floor, as the SPU2
-                    v = std::clamp(v, -32768, 32767);
-                    pcm.push_back(static_cast<int16_t>(v));
-                    s2 = s1;
-                    s1 = v;
-                }
-                if ((ses[p + 1] & 1) != 0)
-                    break;
-            }
-            return !pcm.empty();
-        }
-
         // The menu sounds from the player's own disc (never shipped): loaded at the start and after an install.
         void loadMenuSounds(State &state, const fs::path &image)
         {
@@ -500,23 +449,21 @@ namespace kamite::launcher
             }
             for (int i = 0; i < 4; ++i)
             {
-                std::vector<int16_t> pcm;
-                int rate = 0;
-                float volume = 1.0f;
-                if (!decodeSesSound(ses, kMenuSoundIds[i], pcm, rate, volume))
+                ses_bank::Sound sound;
+                if (!ses_bank::decode(ses, kMenuSoundIds[i], sound))
                 {
                     KM_INFO(Boot, "launcher: menu sound 0x" << std::hex << kMenuSoundIds[i] << std::dec << " not in se/core.ses");
                     continue;
                 }
                 Wave wave{};
-                wave.frameCount = static_cast<unsigned int>(pcm.size());
-                wave.sampleRate = static_cast<unsigned int>(rate);
+                wave.frameCount = static_cast<unsigned int>(sound.pcm.size());
+                wave.sampleRate = static_cast<unsigned int>(sound.rate);
                 wave.sampleSize = 16;
                 wave.channels = 1;
-                wave.data = pcm.data();
+                wave.data = sound.pcm.data();
                 state.menuSounds[i] = LoadSoundFromWave(wave); // copies the samples
                 state.hasMenuSound[i] = state.menuSounds[i].frameCount > 0;
-                state.menuSoundBase[i] = volume;
+                state.menuSoundBase[i] = sound.volume;
             }
         }
 

@@ -67,6 +67,8 @@ set(KAMITE_HOST_SOURCES
     kamite/olivia_model.cpp
     kamite/olivia_player.cpp
     kamite/olivia_voice.cpp
+    kamite/taunt_voice.cpp
+    kamite/ses_bank.cpp
     kamite/gene_costume.cpp
     kamite/olivia_player_build.cpp
     kamite/jukebox.cpp

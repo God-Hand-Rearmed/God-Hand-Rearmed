@@ -2,8 +2,9 @@
 
 // Playable Olivia's own voice lines (K, Dec 2), played by the port instead of Gene's bank sounds (no bank slots used):
 // resources/olivia/voice/taunts/<threat | loser | crazy>-<normal | hurt | tension>-<anything>.mp3 / .ogg / .wav, one
-// of a state's lines at random (not the last one again), through raylib's audio device at the Sound Effects volume
-// (Gene's bank lines, which these replace, follow it).
+// of a state's lines at random (not the last one again), through raylib's audio device at the Voices volume, the
+// silence before the voice cut and brought to Gene's taunt loudness (olivia_voice.cpp shape()). taunt_voice starts
+// them with her taunts.
 namespace kamite::olivia_voice
 {
     enum Taunt { Threat = 0, Loser = 1, Crazy = 2 };

@@ -19,7 +19,8 @@ in-place clip's speed, --reverse played backwards: a back-pedal): the build matc
 --slide: a foot that lifts slides instead, slower (slide_steps). Toes stay on the floor where the clip's are, no
 higher than flat there.
 resources/olivia: threatening (--voice 230 --voice-frame 24 --upright), loser (--voice 218 --voice-frame 19),
-crazy_gesture (taunt, no voice), look_around / injured_fidget (fidget), injured_idle (loop); rounds 2-3 (K, Dec 1; the
+crazy_gesture (taunt, no voice; then retime_mot.py --map 0:0,21:31,28:45,132:150: the hip-cock x1.5, the pause
+halved, K Dec 2), look_around / injured_fidget (fidget), injured_idle (loop); rounds 2-3 (K, Dec 1; the
 commands: the notes' k-pc/olivia-locomotion/build_round2.sh): walk, gauge_walk, run (--cycle 172:214), sprint, back /
 gauge_back (--reverse), hurt_walk, hurt_run, hurt_back, hurt_back_walk (walk); fidget_angry, fidget_thinking,
 gauge_fidget_excited / dance, unleashed_fidget_jumps (fidget --stance, all but thinking --settle).
