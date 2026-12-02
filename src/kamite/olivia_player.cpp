@@ -121,6 +121,7 @@ namespace kamite::olivia_player
             {267, "atk_left_roundhouse", Role::None, -1, 1.0f},
             {360, "atk_hand_plant_kick", Role::None, -1, 1.0f},
             {75, "atk_low_kick", Role::None, -1, 1.0f}, // Low Kick / Godly Low Kick
+            {394, "atk_reverse_hell_kick", Role::None, -1, 1.0f},
         };
         // The entries her motions got (0: not made); fidget lists: 0 normal, 1 full gauge, 2 critical health, 3 unleashed.
         struct Her
