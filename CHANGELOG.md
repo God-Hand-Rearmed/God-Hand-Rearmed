@@ -9,6 +9,7 @@ Newest first, one line per change; the code comments say how.
 ## December 2, 2026
 
 - Performance: the cloth step (Gene's coat and the enemies' cloth: wind, swing, the solver and the push out of the body) runs as native code, whole; a cloth that also checks the floor keeps the original code.
+- Olivia (Pre-Alpha): her own Rocket Uppercut, Backfist Strike, Pimp Hand, Elbow Spin, High Kick, Heel Drop, Reverse Sweep, Left Roundhouse, Hand Plant Kick and Low Kick, on Gene's timing: their hits, cancels and sounds land where his do.
 
 ## December 1, 2026
 

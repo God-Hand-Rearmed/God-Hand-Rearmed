@@ -109,6 +109,19 @@ namespace kamite::olivia_player
             {kAppend, "unleashed_fidget_jumps", Role::UnleashedFidget, -1, 1.0f},
             {kAppend, "injured_fidget", Role::HurtFidget, -1, 1.0f},
             {kAppend, "crazy_gesture", Role::Taunt3, -1, 1.0f},
+            // Her techniques (K's picks, Dec 2) in Gene's slots, each on his clock: his frame count, his root (as the build
+            // makes it for her) and his SEQs (his entry + 1 is the file next to hers, + 2 / + 3 stay his), so the hit
+            // windows, cancels, speed windows and sounds land where his do; she starts from and settles into her idle.
+            {483, "atk_rocket_uppercut", Role::None, -1, 1.0f},
+            {177, "atk_backfist_strike", Role::None, -1, 1.0f},
+            {282, "atk_pimp_hand", Role::None, -1, 1.0f}, // Pimp Hand / Pimp Smack / Godly Smack
+            {94, "atk_elbow_spin", Role::None, -1, 1.0f},
+            {200, "atk_high_kick", Role::None, -1, 1.0f},
+            {471, "atk_heel_drop", Role::None, -1, 1.0f},
+            {336, "atk_reverse_sweep", Role::None, -1, 1.0f},
+            {267, "atk_left_roundhouse", Role::None, -1, 1.0f},
+            {360, "atk_hand_plant_kick", Role::None, -1, 1.0f},
+            {75, "atk_low_kick", Role::None, -1, 1.0f}, // Low Kick / Godly Low Kick
         };
         // The entries her motions got (0: not made); fidget lists: 0 normal, 1 full gauge, 2 critical health, 3 unleashed.
         struct Her
