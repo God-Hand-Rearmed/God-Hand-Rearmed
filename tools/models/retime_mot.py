@@ -2,17 +2,27 @@
 
     python -I tools/models/retime_mot.py <in.mot> <in.seq> <out.mot> <out.seq> --map <out:in>,<out:in>,...
         [--smooth 2] [--tolerance 0.004]
+    python -I tools/models/retime_mot.py <in.mot> <in.seq> <out.mot> <out.seq> --repeat <a>:<b>[:<count>]
+        [--fade 6] [--loop 0|1] [--tolerance 0.004]
+    python -I tools/models/retime_mot.py <in.mot> <in.seq> <out.mot> <out.seq> --cycle <a>:<b> [--tolerance 0.004]
 
 --map: anchors from the new motion's frames to the old one's (both whole frames; the first 0:0, the last the new last
 frame : the old last frame), joined by straight lines (a constant speed between two anchors), the corners rounded by a
 Gaussian of --smooth frames (2; the lines stay exact away from them), so the speed changes over a few frames. Every
 channel is sampled from its own curves at the old time each new frame maps to and fitted again (npc_motion.fit_channel,
 the tolerance olivia_taunt.py builds with); bones, channels and flags (the IK flag on 18 / 22) stay as they were.
-SEQ: sounds and the hand-shape windows move with the clock; the taunt's own windows (olivia_taunt.py: 0x50 the whole
+--repeat: frames a..b-1 played count (1) more times after themselves (K, Dec 2: her cross jumps twice per play); at
+each seam (b -> a) the next --fade frames go over from b's continuation to a's (channel values blended linearly), so
+pick a and b with near poses. --loop sets the MOT's loop flag (default: the input's).
+--cycle: frames a..b as a loop (flagged; b's pose = a's): what is left of the difference between them (rotations the
+short way round) spread evenly over the cycle (K, Dec 2: the cross jumps as her unleashed idle); sounds in a..b-1
+moved to the loop's frames (a step's second row within 4 frames after another, round the seam, dropped), windows
+clipped to it.
+SEQ: sounds and the hand-shape windows move with the clock (--repeat: the rows in a..b are repeated too); the taunt's own windows (olivia_taunt.py: 0x50 the whole
 motion, 0x20 from CANCEL, 0x01 the anger at ANGER, Gene's frames) keep their start, a window to the old end runs to the
 new end.
 """
-import os, struct, sys
+import math, os, struct, sys
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,6 +44,12 @@ def main(argv):
     args = argv[1:]
     opt = lambda k, d: (args.pop(args.index(k) + 1), args.remove(k))[0] if k in args else d
     tol = float(opt('--tolerance', 0.004)); sigma = float(opt('--smooth', 2))
+    rep = opt('--repeat', None); fade = int(opt('--fade', 6)); loop = opt('--loop', None)
+    if rep is not None:
+        return repeat(args, [int(x) for x in rep.split(':')], fade, tol, loop)
+    cyc = opt('--cycle', None)
+    if cyc is not None:
+        return cycle(args, [int(x) for x in cyc.split(':')], tol)
     anchors = [tuple(int(x) for x in p.split(':')) for p in opt('--map', '').split(',') if p]
     in_mot, in_seq, out_mot, out_seq = args[:4]
     M = Mot(open(in_mot, 'rb').read())
@@ -75,6 +91,73 @@ def main(argv):
     print('%d -> %d frames (map %s); max curve error %.4f; speed %s' % (old_n, n, ','.join('%d:%d' % p for p in anchors), err, ' '.join('%.2f' % v for v in np.diff(t)[::4])))
     print('sounds %s -> %s' % (sounds, sounds2))
     print('windows %s -> %s' % ([(a, b, hex(p)) for a, b, p in attacks], [(a, b, hex(p)) for a, b, p in attacks2]))
+
+
+def repeat(args, rep, fade, tol, loop):
+    in_mot, in_seq, out_mot, out_seq = args[:4]
+    M = Mot(open(in_mot, 'rb').read())
+    old_n = M.frame_count
+    a, b = rep[0], rep[1]; count = rep[2] if len(rep) > 2 else 1
+    if not (0 <= a < b < old_n) or count < 1:
+        raise SystemExit('--repeat a:b[:count] with 0 <= a < b < %d' % old_n)
+    L = b - a
+    # Each new frame: (the old frame it shows, the old frame playing without the repeat, the weight of the first).
+    frames = [(float(f), float(f), 1.0) for f in range(b)]
+    for k in range(count):
+        for i, f in enumerate(range(a, b)):
+            w = min(1.0, (i + 1) / float(fade + 1)) if fade > 0 else 1.0
+            frames.append((float(f), float(min(b + i, old_n - 1)), w))
+    frames += [(float(f), float(f), 1.0) for f in range(b, old_n)]
+    n = len(frames)
+    records = []
+    for r in M.records:
+        if r.sentinel:
+            continue
+        if r.constant is not None:
+            records.append((r.bone, r.component, r.flags, ('const', r.constant))); continue
+        v = np.array([w * r.sample(t) + (1.0 - w) * r.sample(u) for t, u, w in frames])
+        records.append((r.bone, r.component, r.flags, fit_channel(v, False, tol)))
+    mot = write_mot(n, M.loop if loop is None else int(loop), records)
+    shift = lambda f: f if f < b else f + count * L
+    sounds, attacks = read_seq(open(in_seq, 'rb').read())
+    sounds2 = sorted([(shift(f), sid) for f, sid in sounds] + [(f + k * L, sid) for k in range(1, count + 1) for f, sid in sounds if a <= f < b])
+    attacks2 = [(shift(x), old_n + count * L if y >= old_n else shift(y), bits) for x, y, bits in attacks]
+    open(out_mot, 'wb').write(mot)
+    open(out_seq, 'wb').write(OT.write_seq(n, sounds2, attacks2))
+    print('%d -> %d frames (%d..%d x%d more, fade %d); loop %d' % (old_n, n, a, b - 1, count, fade, Mot(mot).loop))
+    print('sounds %s -> %s' % (sounds, sounds2))
+    print('windows %s -> %s' % ([(x, y, hex(p)) for x, y, p in attacks], [(x, y, hex(p)) for x, y, p in attacks2]))
+
+
+def cycle(args, ab, tol):
+    in_mot, in_seq, out_mot, out_seq = args[:4]
+    M = Mot(open(in_mot, 'rb').read())
+    a, b = ab
+    if not (0 <= a < b < M.frame_count):
+        raise SystemExit('--cycle a:b with 0 <= a < b < %d' % M.frame_count)
+    n = b - a + 1
+    records, worst = [], 0.0
+    for r in M.records:
+        if r.sentinel:
+            continue
+        if r.constant is not None:
+            records.append((r.bone, r.component, r.flags, ('const', r.constant))); continue
+        d = r.sample(float(a)) - r.sample(float(b))
+        if r.component >= 3:
+            d = (d + math.pi) % (2 * math.pi) - math.pi
+        worst = max(worst, abs(d))
+        v = np.array([r.sample(float(a + i)) + d * i / float(n - 1) for i in range(n)])
+        records.append((r.bone, r.component, r.flags, fit_channel(v, False, tol)))  # as olivia_taunt's loops
+    mot = write_mot(n, 1, records)
+    sounds, attacks = read_seq(open(in_seq, 'rb').read())
+    sounds2 = [(f - a, sid) for f, sid in sounds if a <= f < b]
+    # A step heard just before the seam is the one a cut-in-two pair's later row repeats after it: keep the earlier.
+    sounds2 = [(f, sid) for f, sid in sounds2 if not any(0 < (f - g) % (n - 1) <= 4 for g, _ in sounds2)]
+    attacks2 = [(max(x, a) - a, min(y, b) - a if y < b else n, bits) for x, y, bits in attacks if y > a and x < b]
+    open(out_mot, 'wb').write(mot)
+    open(out_seq, 'wb').write(OT.write_seq(n, sounds2, attacks2))
+    print('%d frames: %d..%d as a %d-frame loop; largest difference spread %.3f' % (M.frame_count, a, b, n, worst))
+    print('sounds %s; windows %s' % (sounds2, [(x, y, hex(p)) for x, y, p in attacks2]))
 
 
 if __name__ == '__main__':

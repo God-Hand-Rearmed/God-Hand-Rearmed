@@ -1,6 +1,7 @@
 // Playable Olivia at run time (see olivia_player.h).
 #include "kamite/olivia_player.h"
 #include "kamite/body_detail.h"
+#include "kamite/camera.h"
 #include "kamite/disc_files.h"
 #include "kamite/file_layer.h"
 #include "kamite/function_hooks.h"
@@ -63,7 +64,6 @@ namespace kamite::olivia_player
         constexpr LoopPick kLoops[] = {
             {9, "em/em00.dat", 1065, 0x76CF65C9u, -1},   // idle: the women's (also on the Techniques screen)
             {167, "em/em52.dat", 2362, 0x4520AB56u, -1}, // idle at a full Tension gauge: Shannon's
-            {169, "em/em00.dat", 1065, 0x76CF65C9u, -1}, // idle unleashed: the women's (K: for now)
         };
         // Her own motions (resources/olivia, tools/models/olivia_taunt.py; K's clips and picks, Dec 1), in Gene's slots or
         // added after his entries (picked by motionStart below), with `match` as above (`rate` x the matched one).
@@ -108,7 +108,8 @@ namespace kamite::olivia_player
             {kAppend, "fidget_thinking", Role::Fidget, -1, 1.0f},
             {kAppend, "gauge_fidget_excited", Role::GaugeFidget, -1, 1.0f},
             {kAppend, "gauge_fidget_dance", Role::GaugeFidget, -1, 1.0f},
-            {kAppend, "unleashed_fidget_jumps", Role::UnleashedFidget, -1, 1.0f},
+            {kAppend, "unleashed_fidget_jumps", Role::UnleashedFidget, -1, 1.0f}, // the jumps twice (K, Dec 2)
+            {169, "unleashed_idle", Role::None, -1, 1.0f}, // idle unleashed: her cross jumps as a loop (K, Dec 2: for now)
             {kAppend, "injured_fidget", Role::HurtFidget, -1, 1.0f},
             {kAppend, "crazy_gesture", Role::Taunt3, -1, 1.0f},
             // Her techniques (K's picks, Dec 2) in Gene's slots, each on his clock: his frame count, his root (as the build
@@ -124,7 +125,18 @@ namespace kamite::olivia_player
             {360, "atk_hand_plant_kick", Role::None, -1, 1.0f},
             {75, "atk_low_kick", Role::None, -1, 1.0f}, // Low Kick / Godly Low Kick
             {394, "atk_reverse_hell_kick", Role::None, -1, 1.0f},
+            {332, "atk_somersault", Role::None, -1, 1.0f},
+            {40, "atk_haymaker", Role::None, -1, 1.0f},   // Haymaker / Haymaker of God
+            {49, "atk_la_bomba", Role::None, -1, 1.0f},   // La Bomba (a roulette move: its SEQ 50; 51 stays his)
         };
+        // The camera follows her up (camera.cpp setCameraLift; K, Dec 2: La Bomba's jump with its hang time): while one of
+        // these plays, the look point is raised by `follow` x how far her hips are above where they are at its frame 0.
+        struct LiftPick
+        {
+            uint32_t slot;
+            float follow;
+        };
+        constexpr LiftPick kLifts[] = {{49u, 0.75f}};
         // The entries her motions got (0: not made); fidget lists: 0 normal, 1 full gauge, 2 critical health, 3 unleashed.
         struct Her
         {
@@ -571,6 +583,26 @@ namespace kamite::olivia_player
         // moveMotion's entry (0x157C18, a0 the object), while the motion is still the one started and its clock still at
         // the start: +0x320 = the root there (x negated in a mirrored motion, +0x434 bit 1).
         constexpr uint32_t kMoveMotion = 0x00157C18u, kRootLast = 0x320u, kMotionFlags = 0x434u;
+        float cameraLift(const uint8_t *rdram, uint32_t player)
+        {
+            if (!inRam(player, kClock + 4u))
+                return 0.0f;
+            const uint32_t pack = rd32(rdram, player + kPack), motion = rd32(rdram, player + kMotion);
+            for (const LiftPick &l : kLifts)
+            {
+                if (motion == 0u || motion != packEntry(rdram, pack, l.slot) || !inRam(motion, 64u))
+                    continue;
+                float clock, y = 0.0f, y0 = 0.0f;
+                std::memcpy(&clock, rdram + ((player + kClock) & PS2_RAM_MASK), 4);
+                const uint8_t *mot = rdram + (motion & PS2_RAM_MASK);
+                const size_t size = PS2_RDRAM_SIZE - (motion & PS2_RAM_MASK);
+                if (!mot_sample::valid(mot, size) || !mot_sample::sample(mot, size, 0u, 1u, clock, y) || !mot_sample::sample(mot, size, 0u, 1u, 0.0f, y0))
+                    return 0.0f;
+                return std::max(0.0f, y - y0) * l.follow;
+            }
+            return 0.0f;
+        }
+
         // ---------- her taunt lines (K, Dec 2): taunt_voice plays them; the state as her loops pick theirs (K's priority):
         // unleashed = tension, else critical health = hurt, else a full gauge = tension.
         int voiceState(const uint8_t *rdram, uint32_t player)
@@ -793,6 +825,7 @@ namespace kamite::olivia_player
             FunctionHooks::instance().observeEntry(kMoveMotion, "olivia_root", &rootBase);
         }
         taunt_voice::setHer({g_her.taunt3, &voiceState}); // taunt_voice::install (main.cpp, next) wraps the calls
+        setCameraLift(&cameraLift);
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
         KM_INFO(Boot, "olivia: playing as Olivia (" << (in.costume == Costume::Bunny ? "bunny suit" : "dress") << "; " << built.nodes
                                                    << " nodes, " << built.body.size() << " bytes, textures " << built.textureBytes / 1024u

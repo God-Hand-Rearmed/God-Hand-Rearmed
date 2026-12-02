@@ -960,7 +960,46 @@ namespace kamite
             return mode == 0 && (phase == 0 || phase == 10) ? player : 0;
         }
 
+        std::atomic<float (*)(const uint8_t *, uint32_t)> g_lift{nullptr};
+
+        // The player's position as cPlCamera_update reads it (+0xF0 -> a cVec), or 0.
+        uint32_t playerPos(const uint8_t *rdram, uint32_t player)
+        {
+            if (player == 0 || player + 0x300u > PS2_RDRAM_SIZE)
+                return 0;
+            uint32_t pos;
+            std::memcpy(&pos, rdram + player + game::GameObj::kPos, sizeof(pos));
+            pos &= PS2_RDRAM_SIZE - 1u;
+            return pos == 0 || pos + 12u > PS2_RDRAM_SIZE ? 0 : pos;
+        }
+
+        void plCameraUpdateLifted(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+
         void plCameraUpdateSteady(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            // The camera's lift (setCameraLift): the position it reads raised for the update, put back after it.
+            if (auto lift = g_lift.load(std::memory_order_relaxed))
+            {
+                uint32_t player;
+                std::memcpy(&player, rdram + kPlayerPointer, sizeof(player));
+                player &= PS2_RDRAM_SIZE - 1u;
+                const uint32_t pos = playerPos(rdram, player);
+                const float up = pos ? lift(rdram, player) : 0.0f;
+                if (up > 0.0f)
+                {
+                    float y;
+                    std::memcpy(&y, rdram + pos + 4u, 4);
+                    const float raised = y + up;
+                    std::memcpy(rdram + pos + 4u, &raised, 4);
+                    plCameraUpdateLifted(rdram, ctx, runtime);
+                    std::memcpy(rdram + pos + 4u, &y, 4);
+                    return;
+                }
+            }
+            plCameraUpdateLifted(rdram, ctx, runtime);
+        }
+
+        void plCameraUpdateLifted(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t player = idlePlayer(rdram);
             uint32_t pos = 0;
@@ -1277,6 +1316,8 @@ namespace kamite
         }
 #endif
     }
+
+    void setCameraLift(float (*lift)(const uint8_t *rdram, uint32_t player)) { g_lift.store(lift, std::memory_order_relaxed); }
 
     void reloadCameraSettings() { revertToIni(true); }
 
