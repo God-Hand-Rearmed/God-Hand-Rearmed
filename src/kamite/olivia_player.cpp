@@ -115,7 +115,6 @@ namespace kamite::olivia_player
             {483, "atk_rocket_uppercut", Role::None, -1, 1.0f},
             {177, "atk_backfist_strike", Role::None, -1, 1.0f},
             {282, "atk_pimp_hand", Role::None, -1, 1.0f}, // Pimp Hand / Pimp Smack / Godly Smack
-            {94, "atk_elbow_spin", Role::None, -1, 1.0f},
             {200, "atk_high_kick", Role::None, -1, 1.0f},
             {471, "atk_heel_drop", Role::None, -1, 1.0f},
             {336, "atk_reverse_sweep", Role::None, -1, 1.0f},
