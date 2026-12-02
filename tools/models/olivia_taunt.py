@@ -4,7 +4,7 @@ place of his (resources/olivia/*.mot / *.seq; claude/later.md "Olivia's taunts",
 
     python -I tools/models/olivia_taunt.py <clip.fbx> <extracted em/ema0.dat> <out.mot> <out.seq>
         [--kind taunt|fidget|loop|walk] [--voice <sound id> --voice-frame <frame>] [--upright] [--trim <a>:<b>]
-        [--stance <extracted em/em00.dat>] [--settle] [--lead] [--times <n>] [--no-upright] [--slide]
+        [--stance <extracted em/em00.dat>] [--settle] [--carry] [--lead] [--times <n>] [--no-upright] [--slide]
         [--cycle <a>:<b>] [--speed <m/s>] [--reverse]
         [--tolerance 0.004]
         [--report <hands.txt>]
@@ -20,6 +20,8 @@ in-place clip's speed, --reverse played backwards: a back-pedal): the build matc
 --lead (with --stance): frames added before the clip in which she goes over from her idle into its first pose (lead_in:
 settle's way, backwards) instead of stance_steps changing its first frames (K, Dec 2: a blend in or out must not take
 any of the clip's frames).
+--carry (with --settle): the settle starts moving as the clip ends, slowing (settle's carry), for a clip that stops
+mid-move.
 --times n (fidget): the whole clip played n times (its last frame must be its first: each repeat starts at its frame
 1), nothing cut (K, Dec 2: the cross jumps twice).
 Fidgets and loops are made upright (upright_ends, K Dec 2: "straightening her out as a standard element of importing"
@@ -231,32 +233,48 @@ def idle_pose(em00):
     return dict(E=E, hips=np.array([g(0, c) for c in range(3)]), ank={k: np.array([g(k, c) for c in range(3)]) for k in (20, 24)})
 
 
-def settle(seq, idle, k=STEP_FRAMES):
+def settle(seq, idle, k=STEP_FRAMES, carry=False):
     """--settle (with --stance; K, Dec 1: four fidgets "end a little abruptly because the final part of their animations
     is clipped and blended back to the idle instead of playing closer to the end and then blending"): the clip plays
     to its last frame, then k frames are added in which she settles into her idle's frame 0 (idle_pose): every bone
     slerped, the hips eased, the feet stepping as stance_steps' do (right first, a lift on an arc). The game's blend into
-    the idle then starts from the pose it blends to."""
+    the idle then starts from the pose it blends to.
+    carry (--carry; K, Dec 2: Snake Dance "clipped at the end": its clip stops mid-move, 0.1-0.2 rad a frame, and the
+    settle started from a standstill): the pose it settles from goes on moving as the clip's last frame did, the speed
+    dying away (k / 3 frames), so the dance runs out into the settle instead of stopping at the clip's end."""
     last = seq[-1]
     windows = {20: (0.0, 0.6), 24: (0.4, 1.0)}
+    tau = k / 3.0
+    wrap = lambda a: (a + math.pi) % (2.0 * math.pi) - math.pi
+    vel = None
+    if carry and len(seq) > 1:
+        p = seq[-2]
+        vel = dict(hips=last['hips'] - p['hips'], E={b: wrap(np.asarray(last['E'][b]) - np.asarray(p['E'][b])) for b in last['E']},
+                   ank={f: last['ank'][f] - p['ank'][f] for f in last['ank']})
     for i in range(1, k + 1):
         u = i / float(k)
         w = ease(u)
-        fr = dict(E={}, hips=last['hips'] + (idle['hips'] - last['hips']) * w, ank={})
+        if vel is not None:  # where the clip would be by now, slowing (the travel of v over i frames with e^(-t / tau))
+            g = tau * (1.0 - math.exp(-i / tau))
+            src = dict(hips=last['hips'] + vel['hips'] * g, E={b: np.asarray(last['E'][b]) + vel['E'][b] * g for b in last['E']},
+                       ank={f: last['ank'][f] + vel['ank'][f] * g for f in last['ank']})
+        else:
+            src = last
+        fr = dict(E={}, hips=src['hips'] + (idle['hips'] - src['hips']) * w, ank={})
         for b in ROT3 + ROT1:
             if b in ROT1:
-                fr['E'][b] = np.array([last['E'][b][0] + (idle['E'][b][0] - last['E'][b][0]) * w, 0.0, 0.0])
+                fr['E'][b] = np.array([src['E'][b][0] + (idle['E'][b][0] - src['E'][b][0]) * w, 0.0, 0.0])
             else:
-                fr['E'][b] = blend_turn(last['E'][b], idle['E'][b], w)
+                fr['E'][b] = blend_turn(src['E'][b], idle['E'][b], w)
         for foot, (lo, hi) in windows.items():
             w_lin = min(max((u - lo) / (hi - lo), 0.0), 1.0)
             wf = ease(w_lin)
             dist = float(np.linalg.norm((idle['ank'][foot] - last['ank'][foot])[[0, 2]]))
             lift = min(0.06, 0.15 * dist) if dist > 0.03 else 0.0
-            p = last['ank'][foot] + (idle['ank'][foot] - last['ank'][foot]) * wf
+            p = src['ank'][foot] + (idle['ank'][foot] - src['ank'][foot]) * wf
             p[1] += lift * math.sin(math.pi * w_lin)
             fr['ank'][foot] = p
-            fr['E'][foot] = blend_turn(last['E'][foot], idle['E'][foot], wf)
+            fr['E'][foot] = blend_turn(src['E'][foot], idle['E'][foot], wf)
         seq.append(fr)
 
 
@@ -525,6 +543,9 @@ def main(argv):
     lead = '--lead' in args
     if lead:
         args.remove('--lead')
+    carry = '--carry' in args
+    if carry:
+        args.remove('--carry')
     straight = '--no-upright' not in args
     if not straight:
         args.remove('--no-upright')
@@ -583,7 +604,7 @@ def main(argv):
         elif not calm:
             stance_steps(seq, idle_stance(stance), ends=(True,))
         if calm:
-            settle(seq, idle_pose(stance))
+            settle(seq, idle_pose(stance), carry=carry)
         if lead:
             lead_in(seq, idle_pose(stance))
             head = STEP_FRAMES
