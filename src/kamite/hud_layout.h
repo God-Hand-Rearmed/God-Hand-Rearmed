@@ -29,6 +29,9 @@ namespace kamite::hud
     // A menu or screen is up (a full-screen background in a non-HUD layout in the last few frames). Tracked at every
     // aspect ratio.
     bool menuActive();
+    // The Continue screen after dying is drawn (its own layout's 2D in the last 8 frames; any thread): a menu for the
+    // pad and the mouse (menu_buttons' layer), as Gene is still in play under it (K, Dec 2: no pointer at first).
+    bool continueScreen();
     // Game thread, while a screen of the port's own is drawn (the OPTIONS screen, options_screen.cpp), every frame:
     // it lays its 2D out for the aspect ratio itself, so nothing is narrowed, its full-screen background does not make
     // a menu frame and the picture is not pillarboxed (from the next frame's start). Counts as a menu for menuActive().

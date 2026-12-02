@@ -852,10 +852,10 @@ namespace kamite::menu_screens
         // 21:34 with his screenshot of the same moment (Yes lit, the cursor's start): "Continue?" is entries 3 / 4 / 5 (x
         // 152..328, y 397..414: no choice), Yes the lit entry 6 (drawn x 346..424, y 370.5..423.5, its place 384,396), the
         // two words unlit entry 8 (x 351.5..488.5, y 378..418), No's light entry 7 hidden at its place 456,398; on the
-        // screenshot No is x 434..485 (Yes 353..418 against entry 6's 346..424: the same scale). Yes is left of No, as
-        // the code's left press gives 1, the continue. The items (game units; fixed: the screen does not move them): Yes
-        // from entry 6's left to halfway between the two places (420), No from there to entry 8's right; both entry 6's
-        // height. The mouse moves the cursor with the game's own left / right press (its light and sound).
+        // screenshot No is x 434..485. His two dumps of 22:16 (Yes lit, then No lit): No's light entry 7 drawn x 422..492,
+        // y 371..427, entry 6 hidden then. Yes is left of No, as the code's left press gives 1, the continue. The items
+        // (game units; fixed: the screen does not move them): the two lights' drawn boxes, split where they overlap
+        // (x 422..424 -> 423). The mouse moves the cursor with the game's own left / right press (its light and sound).
         constexpr uint32_t kGameOverMove = 0x0013D540u;
         bool gameOverActive(uint32_t self)
         {
@@ -866,9 +866,9 @@ namespace kamite::menu_screens
         bool gameOverPlace(uint32_t, uint32_t, int value, menu_mouse::Rect &out)
         {
             if (value == 1)
-                out = {346.0f, 370.0f, 420.0f, 424.0f}; // Yes: continue
+                out = {346.0f, 370.5f, 423.0f, 423.5f}; // Yes: continue
             else if (value == 0)
-                out = {420.0f, 370.0f, 489.0f, 424.0f}; // No
+                out = {423.0f, 371.0f, 492.0f, 427.0f}; // No
             else
                 return false;
             return true;

@@ -106,6 +106,8 @@ namespace kamite::hud
         std::atomic<int> g_menuModeShown{0};    // for the F2 menu
         bool g_menuSeen = false;  // a menu background this frame
         int g_menuHold = 0;       // frames the menu state lasts without one (covers a few frames of transitions)
+        bool g_continueSeen = false;           // the Continue screen's 2D this frame
+        std::atomic<int> g_continueHold{0};    // continueScreen(): frames it counts as up without its 2D
         int g_subScreenFrames = 0; // frames a sub screen has been open
         constexpr int kSubScreenAlone = 40; // ... after which it counts as a menu without a background
         bool g_menuAspect = false; // the picture is forced to 4:3 now
@@ -450,6 +452,8 @@ namespace kamite::hud
             // The Continue screen after dying (cCockGameOver's own layout, cIDBase_trans from its draw 0x13DAE0, return
             // 0x13DB40; K, Dec 2: it did not register as a screen): any 2D of it makes a menu frame, as a full-screen
             // background in a non-HUD layout does, so the picture and the mouse treat it as one the whole time it shows.
+            if (g_inIdTrans && g_idCaller == kGameOverTransReturn)
+                g_continueSeen = true;
             if (g_inIdTrans && g_idCaller == kGameOverTransReturn && !g_menuSeen && !ownNow() && !g_ownScreen)
             {
                 g_menuSeen = true;
@@ -952,6 +956,8 @@ namespace kamite::hud
 
     bool menuActive() { return menuNow() || g_ownClaimed || g_ownScreen; }
 
+    bool continueScreen() { return g_continueHold.load(std::memory_order_relaxed) > 0; }
+
     void claimOwnScreen() { g_ownClaimed = true; }
 
     bool radarSlot(int &list, int &pos)
@@ -966,6 +972,14 @@ namespace kamite::hud
     void onFrame(uint8_t *rdram)
     {
         roulette_bar::onFrame();
+        {
+            const int was = g_continueHold.load(std::memory_order_relaxed);
+            const int now = g_continueSeen ? 8 : std::max(0, was - 1);
+            g_continueHold.store(now, std::memory_order_relaxed);
+            g_continueSeen = false;
+            if ((was > 0) != (now > 0))
+                KM_INFO(Game, "HUD: the Continue screen " << (now > 0 ? "up (the menus have the pad and the mouse)" : "gone"));
+        }
         if (g_radarRightSeen > -1e8f)
             g_radarRight = g_radarRightSeen; // a frame without the minimap (menus) keeps the last
         g_radarRightSeen = -1e9f;

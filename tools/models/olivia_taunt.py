@@ -4,7 +4,8 @@ place of his (resources/olivia/*.mot / *.seq; claude/later.md "Olivia's taunts",
 
     python -I tools/models/olivia_taunt.py <clip.fbx> <extracted em/ema0.dat> <out.mot> <out.seq>
         [--kind taunt|fidget|loop|walk] [--voice <sound id> --voice-frame <frame>] [--upright] [--trim <a>:<b>]
-        [--stance <extracted em/em00.dat>] [--settle] [--slide] [--cycle <a>:<b>] [--speed <m/s>] [--reverse]
+        [--stance <extracted em/em00.dat>] [--settle] [--lead] [--times <n>] [--no-upright] [--slide]
+        [--cycle <a>:<b>] [--speed <m/s>] [--reverse]
         [--tolerance 0.004]
         [--report <hands.txt>]
 
@@ -16,6 +17,15 @@ in-place clip's speed, --reverse played backwards: a back-pedal): the build matc
 --trim a:b keeps the clip's frames a..b (at 30 FPS): a fidget without the clip's still pose at its ends (K, Dec 1).
 --stance: her legs step from her idle's stance into the clip's at its start and back at its end (stance_steps).
 --settle (with --stance): the clip plays to its end, then she settles into her idle (settle) instead.
+--lead (with --stance): frames added before the clip in which she goes over from her idle into its first pose (lead_in:
+settle's way, backwards) instead of stance_steps changing its first frames (K, Dec 2: a blend in or out must not take
+any of the clip's frames).
+--times n (fidget): the whole clip played n times (its last frame must be its first: each repeat starts at its frame
+1), nothing cut (K, Dec 2: the cross jumps twice).
+Fidgets and loops are made upright (upright_ends, K Dec 2: "straightening her out as a standard element of importing"
+the Mixamo clips: Excited ended tilted, so the step out looked awkward): the clip's mean sideways lean taken off, and a
+fidget's first and last second eased to its own lean there, so she stands straight where she goes in and out (a loop:
+the mean only, the seam kept). --no-upright: as the clip.
 --slide: a foot that lifts slides instead, slower (slide_steps). Toes stay on the floor where the clip's are, no
 higher than flat there.
 resources/olivia: threatening (--voice 230 --voice-frame 24 --upright), loser (--voice 218 --voice-frame 19),
@@ -23,9 +33,9 @@ crazy_gesture (taunt, no voice; then retime_mot.py --map 0:0,21:31,28:45,132:150
 halved, K Dec 2), look_around / injured_fidget (fidget), injured_idle (loop); rounds 2-3 (K, Dec 1; the
 commands: the notes' k-pc/olivia-locomotion/build_round2.sh): walk, gauge_walk, run (--cycle 172:214), sprint, back /
 gauge_back (--reverse), hurt_walk, hurt_run, hurt_back, hurt_back_walk (walk); fidget_angry, fidget_thinking,
-gauge_fidget_excited / dance, gauge_fidget_jumps (fidget --stance, all but thinking --settle; built as
-unleashed_fidget_jumps, renamed Dec 2; the jumps then retime_mot.py --repeat 15:46:2: twice per play, a full gauge's
-fidget; the single jumps with --cycle 15:46 --lead -> unleashed_idle: the way in, then the jumps on and on, K Dec 2).
+gauge_fidget_dance (fidget --stance, all but thinking --settle). K, Dec 2 (the notes' claude/motion-viewer.md "Round
+10"): fidget_excited ("Normal - Fidget - Excited", once gauge_fidget_excited) and gauge_fidget_jumps (K's "Cross Jumps"
+with --times 2) --kind fidget --stance --lead --settle; unleashed_idle = K's "Cross Jumps Rotation" --kind loop.
 
 Needs Blender's Python module (pip install bpy), numpy and scipy. The retarget is the one K saw in the previews (Nov
 30): each bone's world rotation relative to the clip's rest (both T-poses) carried over, her own bone lengths, the
@@ -176,14 +186,17 @@ def lean(seq, RB):
     return np.array(out)
 
 
-def upright(seq, RB):
+def upright(seq, RB, thetas=None):
     """Pelvis (17), spine (1) and the hips' position turned about z (the forward axis) round the mean point between her
-    feet by the mean lean: bone 0 has no rotation of its own, so 17 and 1 carry the whole body above the legs."""
+    feet by the mean lean (or per frame by `thetas`): bone 0 has no rotation of its own, so 17 and 1 carry the whole body
+    above the legs."""
     theta = float(lean(seq, RB).mean())
+    if thetas is None:
+        thetas = [theta] * len(seq)
     piv = np.mean([(fr['ank'][20] + fr['ank'][24]) / 2 for fr in seq], axis=0); piv[1] = 0.0
-    c, s_ = math.cos(theta), math.sin(theta)
-    R = np.array([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]])
-    for fr in seq:
+    for fr, th in zip(seq, thetas):
+        c, s_ = math.cos(th), math.sin(th)
+        R = np.array([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]])
         fr['hips'] = R @ (fr['hips'] - piv) + piv
         for b in (17, 1):
             fr['E'][b] = Rot.from_matrix(R @ Rot.from_euler('xyz', fr['E'][b]).as_matrix()).as_euler('xyz')
@@ -245,6 +258,31 @@ def settle(seq, idle, k=STEP_FRAMES):
             fr['ank'][foot] = p
             fr['E'][foot] = blend_turn(last['E'][foot], idle['E'][foot], wf)
         seq.append(fr)
+
+
+def upright_ends(seq, RB, k=30):
+    """A fidget made upright (K, Dec 2): per frame, the lean taken off is the clip's mean, eased over its first / last k
+    frames (1 s) to its own lean at its first / last frame, so it starts and ends standing straight over her feet."""
+    L = lean(seq, RB)
+    n, m = len(seq), float(L.mean())
+    th = []
+    for i in range(n):
+        t = m
+        if i < k:
+            t = L[0] + (m - L[0]) * ease(i / float(k))
+        if i > n - 1 - k:
+            t = L[-1] + (t - L[-1]) * ease((n - 1 - i) / float(k))
+        th.append(t)
+    upright(seq, RB, th)
+    return m, float(L[0]), float(L[-1])
+
+
+def lead_in(seq, idle, k=STEP_FRAMES):
+    """--lead: k frames added before the clip, from her idle's frame 0 into the clip's first pose (settle's frames for
+    that pose, backwards: every bone slerped, the hips eased, the feet stepping, the left first here)."""
+    tmp = [seq[0]]
+    settle(tmp, idle, k)
+    seq[:0] = [tmp[i] for i in range(k, 0, -1)]
 
 
 def ease(u):
@@ -484,6 +522,15 @@ def main(argv):
     calm = '--settle' in args
     if calm:
         args.remove('--settle')
+    lead = '--lead' in args
+    if lead:
+        args.remove('--lead')
+    straight = '--no-upright' not in args
+    if not straight:
+        args.remove('--no-upright')
+    times = int(opt('--times', 1))
+    if (lead or calm) and not stance:
+        raise SystemExit('--lead / --settle need --stance <em00.dat> (her idle)')
     trim = opt('--trim', None)
     clip, ema0, out_mot, out_seq = args[:4]
     names, bind, mats, fps = dump(os.path.abspath(clip))
@@ -495,26 +542,63 @@ def main(argv):
     if kind == 'walk':
         return main_walk(clip, names, bind, mats, fps, bones, RB, cycle, speed, tol, out_mot, out_seq, report, reverse)
     seq, frames, s = retarget(names, bind, mats, fps, bones, RB)
+    wins = hand_windows(names, mats, frames)
+    one = len(seq)
+    if times > 1:
+        # The whole clip again from its frame 1 (its last frame is its first: one frame where the plays meet).
+        L0 = np.array([np.concatenate([seq[0]['hips']] + [seq[0]['E'][b] for b in ROT3 + ROT1])])
+        L1 = np.array([np.concatenate([seq[-1]['hips']] + [seq[-1]['E'][b] for b in ROT3 + ROT1])])
+        if float(np.abs(L0 - L1).max()) > 1e-3:
+            raise SystemExit('--times: the clip\'s last frame is not its first (%.4f apart)' % float(np.abs(L0 - L1).max()))
+        import copy
+        base = list(wins)
+        for k in range(1, times):
+            seq += copy.deepcopy(seq[1:one])
+            wins += [(a + k * (one - 1), b + k * (one - 1), bits, side, sh) for a, b, bits, side, sh in base]
+        merged = []
+        for w in sorted(wins, key=lambda w: (w[2], w[0])):
+            if merged and merged[-1][2] == w[2] and w[0] <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], w[1])) + merged[-1][2:]
+            else:
+                merged.append(w)
+        wins = merged
     lean0 = math.degrees(float(lean(seq, RB).mean()))
-    theta = upright(seq, RB) if up else 0.0
+    if up:
+        theta = upright(seq, RB)
+        straight_info = 'turned upright by %.1f deg' % math.degrees(theta)
+    elif straight and kind == 'loop':
+        theta = upright(seq, RB)
+        straight_info = 'upright (standard): %.1f deg off' % math.degrees(theta)
+    elif straight and kind == 'fidget':
+        m, a, b = upright_ends(seq, RB)
+        straight_info = 'upright (standard): %.1f deg off, its ends straight (were %.1f / %.1f)' % tuple(math.degrees(x) for x in (m, a, b))
+    else:
+        straight_info = 'as the clip'
     if slide:
         slide_steps(seq, kind == 'loop')
+    head = 0
     if stance:
-        stance_steps(seq, idle_stance(stance), ends=(False,) if calm else (False, True))
+        if not lead:
+            stance_steps(seq, idle_stance(stance), ends=(False,) if calm else (False, True))
+        elif not calm:
+            stance_steps(seq, idle_stance(stance), ends=(True,))
         if calm:
             settle(seq, idle_pose(stance))
+        if lead:
+            lead_in(seq, idle_pose(stance))
+            head = STEP_FRAMES
+    wins = [(w[0] + head, w[1] + head) + tuple(w[2:]) for w in wins]
     mot = build_mot(seq, tol, 1 if kind == 'loop' else 0)
     Mot(mot)
     n = len(seq)
     steps = sorted(touchdowns(np.array([fr['ank'][20][1] for fr in seq])) + touchdowns(np.array([fr['ank'][24][1] for fr in seq])))
     sounds = ([(vframe, voice)] if voice >= 0 else []) + [(f, FOOTSTEP) for f in steps]
-    wins = hand_windows(names, mats, frames)
     windows = [(0, n, 0x50), (CANCEL, n, 0x20), (ANGER[0], ANGER[1], 0x01)] if kind == 'taunt' else []
     attacks = windows + [(a, b, bits) for a, b, bits, _, _ in wins]
     seqb = write_seq(n, sounds, attacks)
     open(out_mot, 'wb').write(mot); open(out_seq, 'wb').write(seqb)
     lines = ['%s (%s): %d frames at 30 FPS (%d at %g), size x%.3f; %d bytes MOT, %d bytes SEQ' % (os.path.basename(clip), kind, n, len(mats), fps, s, len(mot), len(seqb)),
-             'sideways lean (mean) %.1f deg%s' % (lean0, ', turned upright by %.1f deg' % math.degrees(theta) if up else ''),
+             'sideways lean (mean) %.1f deg; %s%s%s' % (lean0, straight_info, '; the clip x%d (%d frames each)' % (times, one) if times > 1 else '', '; %d frames led in' % head if head else ''),
              'footsteps: %s' % steps] + ['hand %s shape %02d: frames %d-%d' % (side, k, a, b) for a, b, _, side, k in wins]
     print('\n'.join(lines))
     if report:

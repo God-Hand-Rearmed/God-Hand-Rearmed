@@ -105,12 +105,12 @@ namespace kamite::olivia_player
             {173, "look_around", Role::Fidget, -1, 1.0f},
             {kAppend, "fidget_angry", Role::Fidget, -1, 1.0f},
             {kAppend, "fidget_thinking", Role::Fidget, -1, 1.0f},
-            {kAppend, "gauge_fidget_excited", Role::GaugeFidget, -1, 1.0f},
+            {kAppend, "fidget_excited", Role::Fidget, -1, 1.0f}, // K, Dec 2: back to the normal idle's fidgets
             {kAppend, "gauge_fidget_dance", Role::GaugeFidget, -1, 1.0f},
-            {kAppend, "gauge_fidget_jumps", Role::GaugeFidget, -1, 1.0f}, // the cross jumps twice (K, Dec 2: a fidget
-            // at a full Tension gauge, and her idle unleashed)
-            {169, "unleashed_idle", Role::None, -1, 1.0f}, // idle unleashed: her cross jumps on and on (K, Dec 2): frames
-            // 0..14 the way in from her idle pose, then a loop of one jump pair (kUnleashedLead below)
+            {kAppend, "gauge_fidget_jumps", Role::GaugeFidget, -1, 1.0f}, // K's Cross Jumps, the whole clip twice, an
+            // added blend in from her idle and out into it (K, Dec 2: no frame of the clip cut)
+            {169, "unleashed_idle", Role::None, -1, 1.0f}, // idle unleashed: K's Cross Jumps Rotation, the whole clip as
+            // a loop (K, Dec 2; its last frame is its first, so the game's own wrap is seamless)
             {kAppend, "injured_fidget", Role::HurtFidget, -1, 1.0f},
             {kAppend, "crazy_gesture", Role::Taunt3, -1, 1.0f},
             // Her techniques (K's picks, Dec 2) in Gene's slots, each on his clock: his frame count, his root (as the build
@@ -587,34 +587,11 @@ namespace kamite::olivia_player
             return s.unleashed ? olivia_voice::Tension : s.red ? olivia_voice::Hurt : s.full ? olivia_voice::Tension : olivia_voice::Normal;
         }
 
-        // Her unleashed idle (slot 169) jumps on and on (K, Dec 2: it played the jumps and stopped). Its MOT
-        // (retime_mot.py --cycle 15:46 --lead on the cross jumps) is frames 0..14 the way in from her idle pose, then
-        // 15..46 one loop (46's pose = 15's). moveMotion wraps a loop flagged motion past its last frame to clock -
-        // (frames - 1) and counts the wrap in +0x436 (setMotionInfo zeroes it; ELF 0x1580A4..0x158160), so at its entry
-        // after a wrap the clock goes on from 15 instead of 0: the way in plays once, when the idle starts. Here, at
-        // moveMotion's entry, as the held vblank's calls at 60 go through it too (frame_patches callGuest).
-        constexpr uint32_t kUnleashedIdle = 169u, kUnleashedLead = 15u, kUnleashedFrames = 47u, kWraps = 0x436u;
-        void unleashedWrap(uint8_t *rdram, uint32_t obj)
-        {
-            if (!inRam(obj, kWraps + 1u) || rdram[(obj + kWraps) & PS2_RAM_MASK] == 0u)
-                return;
-            const uint32_t motion = rd32(rdram, obj + kMotion);
-            if (motion == 0u || motion != packEntry(rdram, rd32(rdram, obj + kPack), kUnleashedIdle) || !inRam(motion, 64u))
-                return;
-            const uint8_t *m = rdram + (motion & PS2_RAM_MASK);
-            if (!mot_sample::valid(m, PS2_RDRAM_SIZE - (motion & PS2_RAM_MASK)) || mot_sample::frames(m) != kUnleashedFrames)
-                return; // not the built one (a mod's): the game's own wrap
-            float clock;
-            std::memcpy(&clock, rdram + ((obj + kClock) & PS2_RAM_MASK), 4);
-            if (!(clock >= 0.0f && clock < static_cast<float>(kUnleashedLead)))
-                return;
-            clock += static_cast<float>(kUnleashedLead);
-            std::memcpy(rdram + ((obj + kClock) & PS2_RAM_MASK), &clock, 4);
-        }
-        // ... and the idle doesn't start it again: at a loop's end the idle rolls for a fidget (1 in 4 once its count
-        // +0x15B4 is spent, ELF 0x10C1D0..0x10C228) and, with none of hers unleashed, its step 0 started the base again
-        // from frame 0 (the way in from her idle pose, mid-jump). While it plays unleashed, the count stays 2.
-        constexpr uint32_t kFidgetCount = 0x15B4u;
+        // Her unleashed idle (slot 169, K's Cross Jumps Rotation) loops on without a restart (K, Dec 2: looping
+        // cleanly): at a loop's end the idle rolls for a fidget (1 in 4 once its count +0x15B4 is spent, ELF
+        // 0x10C1D0..0x10C228) and, with none of hers unleashed, its step 0 started the base again (func_002A8578: a
+        // 10-frame blend from wherever she was to frame 0). While it plays unleashed, the count stays 2.
+        constexpr uint32_t kUnleashedIdle = 169u, kFidgetCount = 0x15B4u;
         void unleashedHold(uint8_t *rdram, uint32_t player)
         {
             if (rdram[(player + kStep) & PS2_RAM_MASK] == 0u || !inRam(player, kFidgetCount + 4u))
@@ -631,8 +608,6 @@ namespace kamite::olivia_player
 
         void rootBase(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
-            if (GPR_U32(ctx, 4) != 0u && GPR_U32(ctx, 4) == playerObj(rdram))
-                unleashedWrap(rdram, GPR_U32(ctx, 4));
             const RootBase r = g_rootBase;
             if (r.obj == 0u || GPR_U32(ctx, 4) != r.obj)
                 return;
