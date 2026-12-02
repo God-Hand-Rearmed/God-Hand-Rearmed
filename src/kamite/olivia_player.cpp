@@ -8,6 +8,7 @@
 #include "kamite/log.h"
 #include "kamite/mot_sample.h"
 #include "kamite/olivia_player_build.h"
+#include "kamite/olivia_voice.h"
 #include "kamite/paths.h"
 #include "runtime/ee_scheduler.h"
 #include "ps2_runtime.h"
@@ -569,6 +570,59 @@ namespace kamite::olivia_player
         // moveMotion's entry (0x157C18, a0 the object), while the motion is still the one started and its clock still at
         // the start: +0x320 = the root there (x negated in a mirrored motion, +0x434 bit 1).
         constexpr uint32_t kMoveMotion = 0x00157C18u, kRootLast = 0x320u, kMotionFlags = 0x434u;
+        // ---------- her taunt lines (K, Dec 2; olivia_voice.h) ----------
+        // Gene's two taunts call their line from their SEQ (cSnd_SeCall 0x2CBA48 (snd, bank, id, obj, ...) from
+        // Motion_seq_ctr): Threatening (139) id 230 at frame 24 (230-232 at random), Loser (551) id 218 at frame 19 (218
+        // is also his motions 539 / 547-549: only while a taunt plays). Hers plays instead and the game's call returns
+        // 0 (no handle, as a refused sound). Her third taunt has no line in its SEQ: hers starts at its frame
+        // kCrazyLineFrame (our pick). The state as her loops pick theirs (K's priority): unleashed = tension, else
+        // critical health = hurt, else a full gauge = tension.
+        constexpr uint32_t kSeCall = 0x002CBA48u;
+        constexpr float kCrazyLineFrame = 20.0f;
+        GuestFunction g_seCallInner = nullptr;
+        int voiceState(const State &s) { return s.unleashed ? olivia_voice::Tension : s.red ? olivia_voice::Hurt : s.full ? olivia_voice::Tension : olivia_voice::Normal; }
+        void seCallWrapped(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t id = GPR_U32(ctx, 6), obj = GPR_U32(ctx, 7), ra = GPR_U32(ctx, 31);
+            if (obj != 0u && obj == playerObj(rdram) && inRam(obj, kClock + 4u) && ((id >= 230u && id <= 232u) || id == 218u))
+            {
+                const uint32_t pack = rd32(rdram, obj + kPack), motion = rd32(rdram, obj + kMotion);
+                const int taunt = motion == packEntry(rdram, pack, 139u) && id != 218u ? olivia_voice::Threat
+                                  : motion == packEntry(rdram, pack, 551u) && id == 218u ? olivia_voice::Loser : -1;
+                if (taunt >= 0 && olivia_voice::playTaunt(taunt, voiceState(stateOf(rdram, obj))))
+                {
+                    SET_GPR_U32(ctx, 2, 0u);
+                    ctx->pc = ra;
+                    return;
+                }
+            }
+            g_seCallInner(rdram, ctx, runtime);
+        }
+        struct CrazyLine
+        {
+            uint32_t motion = 0u;
+            float clock = -1.0f;
+        } g_crazy;
+        void crazyLine(uint8_t *rdram, R5900Context *ctx, PS2Runtime *) // moveMotion's entry, every object each frame
+        {
+            const uint32_t obj = GPR_U32(ctx, 4);
+            if (!g_her.taunt3 || obj == 0u || obj != playerObj(rdram) || !inRam(obj, kClock + 4u))
+                return;
+            const uint32_t pack = rd32(rdram, obj + kPack), motion = rd32(rdram, obj + kMotion);
+            if (motion == 0u || motion != packEntry(rdram, pack, g_her.taunt3))
+            {
+                g_crazy = {};
+                return;
+            }
+            float clock;
+            std::memcpy(&clock, rdram + ((obj + kClock) & PS2_RAM_MASK), 4);
+            if (g_crazy.motion != motion || clock < g_crazy.clock)
+                g_crazy = {motion, -1.0f}; // a new play of it
+            if (g_crazy.clock < kCrazyLineFrame && clock >= kCrazyLineFrame)
+                olivia_voice::playTaunt(olivia_voice::Crazy, voiceState(stateOf(rdram, obj)));
+            g_crazy.clock = clock;
+        }
+
         void rootBase(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
             const RootBase r = g_rootBase;
@@ -781,6 +835,14 @@ namespace kamite::olivia_player
             FunctionHooks::instance().observeEntry(kBackPhase, "olivia_back", &stateFlip);
             FunctionHooks::instance().observeEntry(kMotionStart, "olivia_motion", &motionStart);
             FunctionHooks::instance().observeEntry(kMoveMotion, "olivia_root", &rootBase);
+        }
+        if (olivia_voice::load() > 0)
+        {
+            if (!(g_seCallInner = FunctionHooks::instance().replaceBehindObservers(kSeCall, "cSnd_SeCall (Olivia's taunt lines)", &seCallWrapped,
+                                                                                  ReplacementStatus::Native, "her taunt lines instead of Gene's")))
+                KM_WARN(Boot, "olivia: cSnd_SeCall could not be wrapped: Gene's taunt lines stay");
+            if (g_her.taunt3)
+                FunctionHooks::instance().observeEntry(kMoveMotion, "olivia_crazy_line", &crazyLine);
         }
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
         KM_INFO(Boot, "olivia: playing as Olivia (" << (in.costume == Costume::Bunny ? "bunny suit" : "dress") << "; " << built.nodes

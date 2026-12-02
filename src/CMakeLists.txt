@@ -66,6 +66,7 @@ set(KAMITE_HOST_SOURCES
     kamite/body_detail_build.cpp
     kamite/olivia_model.cpp
     kamite/olivia_player.cpp
+    kamite/olivia_voice.cpp
     kamite/gene_costume.cpp
     kamite/olivia_player_build.cpp
     kamite/jukebox.cpp
