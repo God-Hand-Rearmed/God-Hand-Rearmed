@@ -9,7 +9,6 @@ Newest first, one line per change; the code comments say how.
 ## December 2, 2026
 
 - Performance: the cloth step (Gene's coat and the enemies' cloth: wind, swing, the solver and the push out of the body) runs as native code, whole; a cloth that also checks the floor keeps the original code.
-- Olivia (Pre-Alpha): her own Rocket Uppercut, Backfist Strike, Pimp Hand, Elbow Spin, High Kick, Heel Drop, Reverse Sweep, Left Roundhouse, Hand Plant Kick and Low Kick, on Gene's timing: their hits, cancels and sounds land where his do.
 - Olivia (Pre-Alpha): her own Somersault, Haymaker and La Bomba (a leap with hang time, the camera following her up), a new Rocket Uppercut; her cross jumps play twice and are her unleashed idle for now.
 - Olivia (Pre-Alpha): her own voice for her three taunts, by how she's doing (normal, health in the red, full Tension).
 - Taunts: Gene's taunt lines follow the Voices volume (played by the port from the disc, not the Sound Effects channel); the Voices slider's sample is one of Gene's clean pickup lines, never an echoed one.
