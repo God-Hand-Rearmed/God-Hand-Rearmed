@@ -1022,11 +1022,37 @@ namespace kamite::hud
             g_menuHold = 0; // the port's own screen: drawn for the aspect ratio, never pillarboxed
         if (g_wide)
             setMenuAspect(g_menuHold > 0 && g_menuMode == MenuMode::Pillarbox);
+        // F6: one frame's 2D primitives to the log, at 16:9 and at the PS2's 4:3 (there they take the "menu" path, as
+        // drawn). Until Dec 2 the key was read below the 4:3 return: K's Continue-screen dump at 4:3 logged nothing.
+        const auto dumpFrameEnd = [&]() {
+            if (g_dumping)
+            {
+                std::ostringstream out;
+                out << "HUD F6 dump (" << (g_wide ? layoutName(g_layout) : "the PS2's 4:3") << ", k " << g_k << "): " << g_dump.size() << " 2D primitives";
+                for (const std::string &line : g_dump)
+                    out << "\n    " << line;
+                KM_INFO(Game, out.str());
+                g_dump.clear();
+                g_dumping = false;
+            }
+            if (g_dumpArmed)
+            {
+                g_dumpArmed = false;
+                g_dumping = true;
+                g_dumpSlotEntry = 0u;
+                char line[100];
+                std::snprintf(line, sizeof(line), "    minimap draw slot: list %d, nearest pos %d (the style letters go one nearer)", g_radarList, g_radarPos);
+                dump(line);
+            }
+            if (ps2x::hotkeys::take(ps2x::hotkeys::Action::Dump2D))
+                g_dumpArmed = true;
+        };
         if (!g_wide)
         {
             g_ctx = Context{};
             g_region = Region::None;
             g_inIdTrans = false;
+            dumpFrameEnd();
             return;
         }
         if (!menuNow())
@@ -1037,27 +1063,7 @@ namespace kamite::hud
         g_ctx = Context{};
         g_region = Region::None;
         g_inIdTrans = false;
-        if (g_dumping)
-        {
-            std::ostringstream out;
-            out << "HUD F6 dump (" << layoutName(g_layout) << ", k " << g_k << "): " << g_dump.size() << " 2D primitives";
-            for (const std::string &line : g_dump)
-                out << "\n    " << line;
-            KM_INFO(Game, out.str());
-            g_dump.clear();
-            g_dumping = false;
-        }
-        if (g_dumpArmed)
-        {
-            g_dumpArmed = false;
-            g_dumping = true;
-            g_dumpSlotEntry = 0u;
-            char line[100];
-            std::snprintf(line, sizeof(line), "    minimap draw slot: list %d, nearest pos %d (the style letters go one nearer)", g_radarList, g_radarPos);
-            dump(line);
-        }
-        if (ps2x::hotkeys::take(ps2x::hotkeys::Action::Dump2D))
-            g_dumpArmed = true;
+        dumpFrameEnd();
         {
             const bool key = ps2x::hotkeys::take(ps2x::hotkeys::Action::HudLayout);
             const int wanted = g_layoutRequest.exchange(-1);
