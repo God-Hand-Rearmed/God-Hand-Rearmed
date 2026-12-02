@@ -64,6 +64,10 @@ namespace kamite::taunt_voice
         GeneLine *g_genePlaying = nullptr;
         std::minstd_rand g_rng{std::random_device{}()};
         float g_geneLevel = 0.0f;
+        // Every live record of Gene's voice (ids 200-267): its loudness (active RMS x volume; a random group's: its takes'
+        // mean, under its first id) and the first id of its group (record +0x21: id plays as id + irand % (n + 1)).
+        std::map<int, float> g_voiceLevel;
+        std::map<int, int> g_voiceBase;
         Her g_her;
         GuestFunction g_seCallInner = nullptr;
 
@@ -118,6 +122,19 @@ namespace kamite::taunt_voice
                                                                                            : motion == packEntry(rdram, pack, kThreatening));
                 // Hers started with the taunt (herTauntStart); without one of hers, Gene's plays through the port.
                 if (taunt && ((g_her.state && g_herPlay.line && g_herPlay.motion == motion) || playGene(static_cast<int>(id))))
+                {
+                    SET_GPR_U32(ctx, 2, 0u);
+                    ctx->pc = ra;
+                    return;
+                }
+            }
+            // Playing as Olivia: the rest of Gene's voice (K's Sounds mapping) answered by hers, at his line's loudness.
+            if (g_her.state && obj != 0u && obj == playerObj(rdram) && id >= 200u && id <= 267u)
+            {
+                auto base = g_voiceBase.find(static_cast<int>(id));
+                const int first = base != g_voiceBase.end() ? base->second : static_cast<int>(id);
+                auto level = g_voiceLevel.find(first);
+                if (olivia_voice::playVoice(first, level != g_voiceLevel.end() ? level->second : 0.0f))
                 {
                     SET_GPR_U32(ctx, 2, 0u);
                     ctx->pc = ra;
@@ -196,9 +213,35 @@ namespace kamite::taunt_voice
             }
         if (!g_gene.empty())
             g_geneLevel = static_cast<float>(level / static_cast<double>(g_gene.size()));
-        const bool her = g_her.state != nullptr && olivia_voice::load() > 0;
+        // Gene's whole voice's loudness, for her lines in its place.
+        std::map<int, std::pair<double, int>> sum;
+        for (int id = 200; id <= 267 && !ses.empty(); ++id)
+        {
+            ses_bank::Sound s;
+            if (!ses_bank::decode(ses, id - kFirstVoiceId, s) || g_voiceBase.count(id))
+                continue;
+            for (int k = 0; k <= s.randomCount && id + k <= 267; ++k)
+                g_voiceBase[id + k] = id;
+            for (int k = 0; k <= s.randomCount && id + k <= 267; ++k)
+            {
+                ses_bank::Sound take;
+                if (!ses_bank::decode(ses, id + k - kFirstVoiceId, take))
+                    continue;
+                std::vector<float> x(take.pcm.size());
+                std::transform(take.pcm.begin(), take.pcm.end(), x.begin(), [](int16_t v) { return v / 32768.0f; });
+                auto &acc = sum[id];
+                acc.first += activeRms(x.data(), x.size(), take.rate) * take.volume;
+                ++acc.second;
+            }
+        }
+        for (const auto &[id, acc] : sum)
+            if (acc.second > 0)
+                g_voiceLevel[id] = static_cast<float>(acc.first / acc.second);
+        const int voices = g_her.state != nullptr ? olivia_voice::loadVoices() : 0;
+        const bool her = g_her.state != nullptr && (olivia_voice::load() > 0 || voices > 0);
         KM_INFO(Boot, "taunt voice: " << g_gene.size() << " of " << std::size(kGeneIds) << " of Gene's taunt lines from se/pl00.ses (level "
-                                       << g_geneLevel << ")" << (her ? "; Olivia's lines start with her taunts" : ""));
+                                       << g_geneLevel << "), " << g_voiceLevel.size() << " voice ids measured"
+                                       << (her ? "; Olivia's lines start with her taunts" : "") << (voices > 0 ? "; her voice in place of his" : ""));
         if (g_gene.empty() && !her)
             return;
         if (!(g_seCallInner = FunctionHooks::instance().replaceBehindObservers(kSeCall, "cSnd_SeCall (taunt lines at the Voices volume)",

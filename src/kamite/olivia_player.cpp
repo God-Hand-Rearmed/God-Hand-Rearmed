@@ -128,6 +128,8 @@ namespace kamite::olivia_player
             {332, "atk_somersault", Role::None, -1, 1.0f},
             {40, "atk_haymaker", Role::None, -1, 1.0f},   // Haymaker / Haymaker of God
             {49, "atk_la_bomba", Role::None, -1, 1.0f},   // La Bomba (a roulette move: its SEQ 50; 51 stays his)
+            {189, "atk_high_side_kick", Role::None, -1, 1.0f},
+            {204, "atk_knee_strike", Role::None, -1, 1.0f},
         };
         // The camera follows her up (camera.cpp setCameraLift; K, Dec 2: La Bomba's jump with its hang time): while one of
         // these plays, the look point is raised by `follow` x how far her hips are above where they are at its frame 0.

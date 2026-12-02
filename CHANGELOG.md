@@ -8,6 +8,8 @@ Newest first, one line per change; the code comments say how.
 
 ## December 2, 2026
 
+- Mouse: the Continue screen after dying (point at Continue or the other choice, click to pick).
+- Olivia (Pre-Alpha): her own High Side Kick and Knee Strike; her own voice for nine of Gene's voice lines (strikes, strains, pain, death), as loud as his, at the Voices volume.
 - Performance: the cloth step (Gene's coat and the enemies' cloth: wind, swing, the solver and the push out of the body) runs as native code, whole; a cloth that also checks the floor keeps the original code.
 - Olivia (Pre-Alpha): her own Somersault, Haymaker and La Bomba (a leap with hang time, the camera following her up), a new Rocket Uppercut; her cross jumps play twice and are her unleashed idle for now.
 - Olivia (Pre-Alpha): her own voice for her three taunts, by how she's doing (normal, health in the red, full Tension).

@@ -11,7 +11,9 @@ class PS2Runtime;
 // random count); Loser (551) id 218 at frame 19 (218 is also his motions 539 / 547-549: only while a taunt plays).
 // Those are decoded from the player's disc at boot (se/pl00.ses, bank 3, record = id - 200; never shipped) and played
 // by raylib at the record's volume x Voices; the game's call returns 0 (no handle, as a refused sound). Playing as
-// Olivia (setHer), her own lines (olivia_voice) start with the taunt instead and Gene's calls during it are refused.
+// Olivia (setHer), her own lines (olivia_voice) start with the taunt instead and Gene's calls during it are refused,
+// and the rest of his voice (ids 200-267 for the player) is answered by hers where K mapped one (olivia_voice::playVoice),
+// shaped to the loudness of his line for that id (measured from the same bank at boot).
 namespace kamite::taunt_voice
 {
     // main.cpp, after the disc's files are open (and after olivia_player::install, which calls setHer).

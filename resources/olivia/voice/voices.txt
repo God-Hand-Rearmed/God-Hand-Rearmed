@@ -1,0 +1,10 @@
+# Gene's voice id (bank 3, a random group's first id) -> her files in lines/, one at random each time
+200 woohoohoo.ogg
+201 screaming_die.ogg
+202 strike1.ogg
+203 pain_dah.ogg
+204 strike6.ogg
+205 strain_huh.ogg
+226 strike5.ogg
+227 strain3.ogg
+228 strain_long.ogg

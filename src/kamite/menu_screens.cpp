@@ -148,6 +148,7 @@ namespace kamite::menu_screens
             // notches (+ up).
             int zone[12] = {-1};
             void (*wheel)(const Call &call, uint32_t self, int notches) = nullptr;
+            bool quiet = false; // write moves the cursor with the game's own press (its own sound): none of ours
         };
 
         // The light of the click item pointed at: put on at the screen layout's cIDBase_move (0x2AAA40), each update's
@@ -843,7 +844,31 @@ namespace kamite::menu_screens
                 return false;
             return overlayItemsRect(rdram, t.where[static_cast<size_t>(hint)], out);
         }
+        // The Continue screen after dying (cCockGameOver, vtable 0x41DF68, the cockpit's object at 0x464080, itself the
+        // layout: K's F6 dump of Dec 2, caller 0x13DB40). Its move 0x13D540 runs state +0x92 (halfword): 0 grow, 1 the
+        // choice (func_0013D7B0), 2 wait. The choice: the cursor byte +0x90 (1 at the start), the trigger word's right
+        // (bit 26 / 51) makes it 0, left (bit 27 / 50) 1, each moving the light (entries +0x9C / +0xA0) with 0x15F; OK
+        // (bit 28) with 1 adds a continue (cCoreSave_addContinueNum) and continues, with 0 gives up. So Continue is the
+        // left one: entries 4 / 5 drawn x 152..328 y 397..414 in the dump, the other entries 6 / 8 x 346..488 y 370..423.
+        // The mouse moves the cursor with the game's own left / right press (its light and sound).
+        constexpr uint32_t kGameOverMove = 0x0013D540u;
+        bool gameOverActive(uint32_t self)
+        {
+            uint16_t state;
+            std::memcpy(&state, at(self + 0x92u), sizeof(state));
+            return state == 1u;
+        }
+        void gameOverWrite(uint32_t, int value)
+        {
+            uint64_t trg;
+            std::memcpy(&trg, at(kTrg), sizeof(trg));
+            trg |= value == 1 ? (1ull << 27) : (1ull << 26); // left: Continue; right: the other
+            std::memcpy(at(kTrg), &trg, sizeof(trg));
+        }
+
         const Screen kScreens[] = {
+            {"Continue (game over)", kGameOverMove, &gameOverActive, 0x90u, 1, 2, {{1, {4, 5, -1}}, {0, {6, 8, -1}}}, 0u, nullptr,
+             nullptr, &gameOverWrite, nullptr, nullptr, nullptr, nullptr, {-1}, nullptr, true},
             {"stage-clear map", kMapMove, &mapActive, 0x130u, 2, 4, {{0, {30, -1}}, {1, {31, -1}}, {2, {32, -1}}, {3, {33, -1}}}, 0u,
              &mapAllows},
             {"shop entrance", 0x001682C8u, &entranceActive, 0x91u, 1, 3, {{0, {8, 11, -1}}, {1, {7, 10, -1}}, {-1, {9, 12, -1}}}},
@@ -1134,7 +1159,8 @@ namespace kamite::menu_screens
             }
             else
                 *at(self + s.cursor) = static_cast<uint8_t>(static_cast<int8_t>(value));
-            sound(rdram, ctx, runtime, kSeMove);
+            if (!s.quiet)
+                sound(rdram, ctx, runtime, kSeMove);
         }
     }
 
