@@ -848,18 +848,32 @@ namespace kamite::menu_screens
         // layout: K's F6 dump of Dec 2, caller 0x13DB40). Its move 0x13D540 runs state +0x92 (halfword): 0 grow, 1 the
         // choice (func_0013D7B0), 2 wait. The choice: the cursor byte +0x90 (1 at the start), the trigger word's right
         // (bit 26 / 51) makes it 0, left (bit 27 / 50) 1, each moving the light (entries +0x9C / +0xA0) with 0x15F; OK
-        // (bit 28) with 1 adds a continue (cCoreSave_addContinueNum) and continues, with 0 gives up. The dump (cursor 0):
-        // entries 4 / 5 drawn x 152..328 y 397..414 with the light entry 3 under them, entries 6 / 8 x 346..488 y
-        // 370..423; entry 2 (the other light) hidden at 256,224. The mouse would move the cursor with the game's own left
-        // / right press (its light and sound).
-        [[maybe_unused]] constexpr uint32_t kGameOverMove = 0x0013D540u;
-        [[maybe_unused]] bool gameOverActive(uint32_t self)
+        // (bit 28) with 1 adds a continue (cCoreSave_addContinueNum) and continues, with 0 gives up. K's F6 dump of Dec 2
+        // 21:34 with his screenshot of the same moment (Yes lit, the cursor's start): "Continue?" is entries 3 / 4 / 5 (x
+        // 152..328, y 397..414: no choice), Yes the lit entry 6 (drawn x 346..424, y 370.5..423.5, its place 384,396), the
+        // two words unlit entry 8 (x 351.5..488.5, y 378..418), No's light entry 7 hidden at its place 456,398; on the
+        // screenshot No is x 434..485 (Yes 353..418 against entry 6's 346..424: the same scale). Yes is left of No, as
+        // the code's left press gives 1, the continue. The items (game units; fixed: the screen does not move them): Yes
+        // from entry 6's left to halfway between the two places (420), No from there to entry 8's right; both entry 6's
+        // height. The mouse moves the cursor with the game's own left / right press (its light and sound).
+        constexpr uint32_t kGameOverMove = 0x0013D540u;
+        bool gameOverActive(uint32_t self)
         {
             uint16_t state;
             std::memcpy(&state, at(self + 0x92u), sizeof(state));
             return state == 1u;
         }
-        [[maybe_unused]] void gameOverWrite(uint32_t, int value)
+        bool gameOverPlace(uint32_t, uint32_t, int value, menu_mouse::Rect &out)
+        {
+            if (value == 1)
+                out = {346.0f, 370.0f, 420.0f, 424.0f}; // Yes: continue
+            else if (value == 0)
+                out = {420.0f, 370.0f, 489.0f, 424.0f}; // No
+            else
+                return false;
+            return true;
+        }
+        void gameOverWrite(uint32_t, int value)
         {
             uint64_t trg;
             std::memcpy(&trg, at(kTrg), sizeof(trg));
@@ -868,11 +882,8 @@ namespace kamite::menu_screens
         }
 
         const Screen kScreens[] = {
-            // The Continue screen: off until its items are known (K, Dec 2: they did not line up; the dump does not show
-            // which drawn entry is which choice: entry 3, lit with the cursor at 0, is a bar under the left image, while
-            // the code says OK at 1 continues). Its cursor and press work as above.
-            // {"Continue (game over)", kGameOverMove, &gameOverActive, 0x90u, 1, 2, {{1, {..}}, {0, {..}}}, 0u, nullptr,
-            //  nullptr, &gameOverWrite, nullptr, nullptr, nullptr, nullptr, {-1}, nullptr, true},
+            {"Continue (game over)", kGameOverMove, &gameOverActive, 0x90u, 1, 2, {{1, {-1}}, {0, {-1}}}, 0u, nullptr,
+             nullptr, &gameOverWrite, &gameOverPlace, nullptr, nullptr, nullptr, {-1}, nullptr, true},
             {"stage-clear map", kMapMove, &mapActive, 0x130u, 2, 4, {{0, {30, -1}}, {1, {31, -1}}, {2, {32, -1}}, {3, {33, -1}}}, 0u,
              &mapAllows},
             {"shop entrance", 0x001682C8u, &entranceActive, 0x91u, 1, 3, {{0, {8, 11, -1}}, {1, {7, 10, -1}}, {-1, {9, 12, -1}}}},

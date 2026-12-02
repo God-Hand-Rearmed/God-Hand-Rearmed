@@ -23,8 +23,9 @@ crazy_gesture (taunt, no voice; then retime_mot.py --map 0:0,21:31,28:45,132:150
 halved, K Dec 2), look_around / injured_fidget (fidget), injured_idle (loop); rounds 2-3 (K, Dec 1; the
 commands: the notes' k-pc/olivia-locomotion/build_round2.sh): walk, gauge_walk, run (--cycle 172:214), sprint, back /
 gauge_back (--reverse), hurt_walk, hurt_run, hurt_back, hurt_back_walk (walk); fidget_angry, fidget_thinking,
-gauge_fidget_excited / dance, unleashed_fidget_jumps (fidget --stance, all but thinking --settle; the jumps then
-retime_mot.py --repeat 15:46:2: twice per play; the same with --loop 1 --open 20 -> unleashed_idle, K Dec 2).
+gauge_fidget_excited / dance, gauge_fidget_jumps (fidget --stance, all but thinking --settle; built as
+unleashed_fidget_jumps, renamed Dec 2; the jumps then retime_mot.py --repeat 15:46:2: twice per play, a full gauge's
+fidget; the single jumps with --cycle 15:46 --lead -> unleashed_idle: the way in, then the jumps on and on, K Dec 2).
 
 Needs Blender's Python module (pip install bpy), numpy and scipy. The retarget is the one K saw in the previews (Nov
 30): each bone's world rotation relative to the clip's rest (both T-poses) carried over, her own bone lengths, the

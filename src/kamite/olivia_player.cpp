@@ -1,7 +1,6 @@
 // Playable Olivia at run time (see olivia_player.h).
 #include "kamite/olivia_player.h"
 #include "kamite/body_detail.h"
-#include "kamite/camera.h"
 #include "kamite/disc_files.h"
 #include "kamite/file_layer.h"
 #include "kamite/function_hooks.h"
@@ -108,9 +107,10 @@ namespace kamite::olivia_player
             {kAppend, "fidget_thinking", Role::Fidget, -1, 1.0f},
             {kAppend, "gauge_fidget_excited", Role::GaugeFidget, -1, 1.0f},
             {kAppend, "gauge_fidget_dance", Role::GaugeFidget, -1, 1.0f},
-            {kAppend, "unleashed_fidget_jumps", Role::UnleashedFidget, -1, 1.0f}, // the jumps twice (K, Dec 2)
-            {169, "unleashed_idle", Role::None, -1, 1.0f}, // idle unleashed: her cross jumps, twice, from and back to
-            // her idle pose (K, Dec 2: for now; as a cut loop the fidgets and restarts broke into it mid-jump)
+            {kAppend, "gauge_fidget_jumps", Role::GaugeFidget, -1, 1.0f}, // the cross jumps twice (K, Dec 2: a fidget
+            // at a full Tension gauge, and her idle unleashed)
+            {169, "unleashed_idle", Role::None, -1, 1.0f}, // idle unleashed: her cross jumps on and on (K, Dec 2): frames
+            // 0..14 the way in from her idle pose, then a loop of one jump pair (kUnleashedLead below)
             {kAppend, "injured_fidget", Role::HurtFidget, -1, 1.0f},
             {kAppend, "crazy_gesture", Role::Taunt3, -1, 1.0f},
             // Her techniques (K's picks, Dec 2) in Gene's slots, each on his clock: his frame count, his root (as the build
@@ -132,14 +132,6 @@ namespace kamite::olivia_player
             {189, "atk_high_side_kick", Role::None, -1, 1.0f},
             {204, "atk_knee_strike", Role::None, -1, 1.0f},
         };
-        // The camera follows her up (camera.cpp setCameraLift; K, Dec 2: La Bomba's jump with its hang time): while one of
-        // these plays, the look point is raised by `follow` x how far her hips are above where they are at its frame 0.
-        struct LiftPick
-        {
-            uint32_t slot;
-            float follow;
-        };
-        constexpr LiftPick kLifts[] = {{49u, 0.75f}};
         // The entries her motions got (0: not made); fidget lists: 0 normal, 1 full gauge, 2 critical health, 3 unleashed.
         struct Her
         {
@@ -586,25 +578,6 @@ namespace kamite::olivia_player
         // moveMotion's entry (0x157C18, a0 the object), while the motion is still the one started and its clock still at
         // the start: +0x320 = the root there (x negated in a mirrored motion, +0x434 bit 1).
         constexpr uint32_t kMoveMotion = 0x00157C18u, kRootLast = 0x320u, kMotionFlags = 0x434u;
-        float cameraLift(const uint8_t *rdram, uint32_t player)
-        {
-            if (!inRam(player, kClock + 4u))
-                return 0.0f;
-            const uint32_t pack = rd32(rdram, player + kPack), motion = rd32(rdram, player + kMotion);
-            for (const LiftPick &l : kLifts)
-            {
-                if (motion == 0u || motion != packEntry(rdram, pack, l.slot) || !inRam(motion, 64u))
-                    continue;
-                float clock, y = 0.0f, y0 = 0.0f;
-                std::memcpy(&clock, rdram + ((player + kClock) & PS2_RAM_MASK), 4);
-                const uint8_t *mot = rdram + (motion & PS2_RAM_MASK);
-                const size_t size = PS2_RDRAM_SIZE - (motion & PS2_RAM_MASK);
-                if (!mot_sample::valid(mot, size) || !mot_sample::sample(mot, size, 0u, 1u, clock, y) || !mot_sample::sample(mot, size, 0u, 1u, 0.0f, y0))
-                    return 0.0f;
-                return std::max(0.0f, y - y0) * l.follow;
-            }
-            return 0.0f;
-        }
 
         // ---------- her taunt lines (K, Dec 2): taunt_voice plays them; the state as her loops pick theirs (K's priority):
         // unleashed = tension, else critical health = hurt, else a full gauge = tension.
@@ -614,8 +587,52 @@ namespace kamite::olivia_player
             return s.unleashed ? olivia_voice::Tension : s.red ? olivia_voice::Hurt : s.full ? olivia_voice::Tension : olivia_voice::Normal;
         }
 
+        // Her unleashed idle (slot 169) jumps on and on (K, Dec 2: it played the jumps and stopped). Its MOT
+        // (retime_mot.py --cycle 15:46 --lead on the cross jumps) is frames 0..14 the way in from her idle pose, then
+        // 15..46 one loop (46's pose = 15's). moveMotion wraps a loop flagged motion past its last frame to clock -
+        // (frames - 1) and counts the wrap in +0x436 (setMotionInfo zeroes it; ELF 0x1580A4..0x158160), so at its entry
+        // after a wrap the clock goes on from 15 instead of 0: the way in plays once, when the idle starts. Here, at
+        // moveMotion's entry, as the held vblank's calls at 60 go through it too (frame_patches callGuest).
+        constexpr uint32_t kUnleashedIdle = 169u, kUnleashedLead = 15u, kUnleashedFrames = 47u, kWraps = 0x436u;
+        void unleashedWrap(uint8_t *rdram, uint32_t obj)
+        {
+            if (!inRam(obj, kWraps + 1u) || rdram[(obj + kWraps) & PS2_RAM_MASK] == 0u)
+                return;
+            const uint32_t motion = rd32(rdram, obj + kMotion);
+            if (motion == 0u || motion != packEntry(rdram, rd32(rdram, obj + kPack), kUnleashedIdle) || !inRam(motion, 64u))
+                return;
+            const uint8_t *m = rdram + (motion & PS2_RAM_MASK);
+            if (!mot_sample::valid(m, PS2_RDRAM_SIZE - (motion & PS2_RAM_MASK)) || mot_sample::frames(m) != kUnleashedFrames)
+                return; // not the built one (a mod's): the game's own wrap
+            float clock;
+            std::memcpy(&clock, rdram + ((obj + kClock) & PS2_RAM_MASK), 4);
+            if (!(clock >= 0.0f && clock < static_cast<float>(kUnleashedLead)))
+                return;
+            clock += static_cast<float>(kUnleashedLead);
+            std::memcpy(rdram + ((obj + kClock) & PS2_RAM_MASK), &clock, 4);
+        }
+        // ... and the idle doesn't start it again: at a loop's end the idle rolls for a fidget (1 in 4 once its count
+        // +0x15B4 is spent, ELF 0x10C1D0..0x10C228) and, with none of hers unleashed, its step 0 started the base again
+        // from frame 0 (the way in from her idle pose, mid-jump). While it plays unleashed, the count stays 2.
+        constexpr uint32_t kFidgetCount = 0x15B4u;
+        void unleashedHold(uint8_t *rdram, uint32_t player)
+        {
+            if (rdram[(player + kStep) & PS2_RAM_MASK] == 0u || !inRam(player, kFidgetCount + 4u))
+                return;
+            const State st = stateOf(rdram, player);
+            if (!st.unleashed || !fidgetsFor(st).empty())
+                return;
+            const uint32_t motion = rd32(rdram, player + kMotion);
+            if (motion == 0u || motion != packEntry(rdram, rd32(rdram, player + kPack), kUnleashedIdle))
+                return;
+            const uint32_t two = 2u;
+            std::memcpy(rdram + ((player + kFidgetCount) & PS2_RAM_MASK), &two, 4);
+        }
+
         void rootBase(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
+            if (GPR_U32(ctx, 4) != 0u && GPR_U32(ctx, 4) == playerObj(rdram))
+                unleashedWrap(rdram, GPR_U32(ctx, 4));
             const RootBase r = g_rootBase;
             if (r.obj == 0u || GPR_U32(ctx, 4) != r.obj)
                 return;
@@ -689,6 +706,7 @@ namespace kamite::olivia_player
                 return;
             fidgetRule(rdram, obj);
             stateFlip(rdram, ctx, runtime);
+            unleashedHold(rdram, obj);
         }
 
         // "walk x1.6, run x2.16, ..." for the log: each matched loop's rate (0: not made).
@@ -828,7 +846,6 @@ namespace kamite::olivia_player
             FunctionHooks::instance().observeEntry(kMoveMotion, "olivia_root", &rootBase);
         }
         taunt_voice::setHer({g_her.taunt3, &voiceState}); // taunt_voice::install (main.cpp, next) wraps the calls
-        setCameraLift(&cameraLift);
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
         KM_INFO(Boot, "olivia: playing as Olivia (" << (in.costume == Costume::Bunny ? "bunny suit" : "dress") << "; " << built.nodes
                                                    << " nodes, " << built.body.size() << " bytes, textures " << built.textureBytes / 1024u

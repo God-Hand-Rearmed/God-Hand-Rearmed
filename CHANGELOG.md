@@ -8,10 +8,10 @@ Newest first, one line per change; the code comments say how.
 
 ## December 2, 2026
 
-- The Continue screen after dying counts as a menu screen the whole time it shows (the picture and the mouse pointer).
+- The Continue screen after dying counts as a menu screen the whole time it shows (the picture and the mouse pointer); the mouse picks Yes or No.
 - Olivia (Pre-Alpha): her own High Side Kick and Knee Strike; her own voice for nine of Gene's voice lines (strikes, strains, pain, death), as loud as his, at the Voices volume.
 - Performance: the cloth step (Gene's coat and the enemies' cloth: wind, swing, the solver and the push out of the body) runs as native code, whole; a cloth that also checks the floor keeps the original code.
-- Olivia (Pre-Alpha): her own Somersault, Haymaker and La Bomba (a leap with hang time, the camera following her up), a new Rocket Uppercut; her cross jumps play twice and are her unleashed idle for now.
+- Olivia (Pre-Alpha): her own Somersault, Haymaker and La Bomba (a leap with hang time), a new Rocket Uppercut; her cross jumps play twice as a fidget at a full Tension gauge, and on and on as her unleashed idle.
 - Olivia (Pre-Alpha): her own voice for her three taunts, by how she's doing (normal, health in the red, full Tension).
 - Taunts: Gene's taunt lines follow the Voices volume (played by the port from the disc, not the Sound Effects channel); the Voices slider's sample is one of Gene's clean pickup lines, never an echoed one.
 - Olivia (Pre-Alpha): her taunt lines start with the taunt, as loud as Gene's, at the Voices volume; her third taunt's hip sway is quicker and its pause half as long; Heel Drop follows her own steps (no sliding), on Gene's hit timing.

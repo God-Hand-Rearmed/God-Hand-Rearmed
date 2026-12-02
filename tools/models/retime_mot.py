@@ -4,7 +4,7 @@
         [--smooth 2] [--tolerance 0.004]
     python -I tools/models/retime_mot.py <in.mot> <in.seq> <out.mot> <out.seq> --repeat <a>:<b>[:<count>]
         [--fade 6] [--loop 0|1] [--open <k>] [--tolerance 0.004]
-    python -I tools/models/retime_mot.py <in.mot> <in.seq> <out.mot> <out.seq> --cycle <a>:<b> [--tolerance 0.004]
+    python -I tools/models/retime_mot.py <in.mot> <in.seq> <out.mot> <out.seq> --cycle <a>:<b> [--lead] [--tolerance 0.004]
 
 --map: anchors from the new motion's frames to the old one's (both whole frames; the first 0:0, the last the new last
 frame : the old last frame), joined by straight lines (a constant speed between two anchors), the corners rounded by a
@@ -18,7 +18,10 @@ go over from the last frame's pose (rotations slerped, eased), so a loop of it w
 --cycle: frames a..b as a loop (flagged; b's pose = a's): what is left of the difference between them (rotations the
 short way round) spread evenly over the cycle (K, Dec 2: the cross jumps as her unleashed idle); sounds in a..b-1
 moved to the loop's frames (a step's second row within 4 frames after another, round the seam, dropped), windows
-clipped to it.
+clipped to it. --lead (with --cycle): frames 0..a-1 kept before the loop as its way in, the clip's own frames gone over
+from its last frame's pose (rotations slerped, eased; --open's way), so a motion that starts in her idle pose runs into
+the loop; the loop is a..b (b's pose = a's: the port puts the clock back to a, not 0, at each wrap: olivia_player's
+kUnleashedLead; K, Dec 2: the cross jumps as her unleashed idle, jumping on without a stop).
 SEQ: sounds and the hand-shape windows move with the clock (--repeat: the rows in a..b are repeated too); the taunt's own windows (olivia_taunt.py: 0x50 the whole
 motion, 0x20 from CANCEL, 0x01 the anger at ANGER, Gene's frames) keep their start, a window to the old end runs to the
 new end.
@@ -51,7 +54,10 @@ def main(argv):
         return repeat(args, [int(x) for x in rep.split(':')], fade, tol, loop, int(opening))
     cyc = opt('--cycle', None)
     if cyc is not None:
-        return cycle(args, [int(x) for x in cyc.split(':')], tol)
+        lead = '--lead' in args
+        if lead:
+            args.remove('--lead')
+        return cycle(args, [int(x) for x in cyc.split(':')], tol, lead)
     anchors = [tuple(int(x) for x in p.split(':')) for p in opt('--map', '').split(',') if p]
     in_mot, in_seq, out_mot, out_seq = args[:4]
     M = Mot(open(in_mot, 'rb').read())
@@ -154,34 +160,59 @@ def repeat(args, rep, fade, tol, loop, opening=0):
     print('windows %s -> %s' % ([(x, y, hex(p)) for x, y, p in attacks], [(x, y, hex(p)) for x, y, p in attacks2]))
 
 
-def cycle(args, ab, tol):
+def cycle(args, ab, tol, lead=False):
     in_mot, in_seq, out_mot, out_seq = args[:4]
     M = Mot(open(in_mot, 'rb').read())
     a, b = ab
-    if not (0 <= a < b < M.frame_count):
-        raise SystemExit('--cycle a:b with 0 <= a < b < %d' % M.frame_count)
+    if not (0 <= a < b < M.frame_count) or (lead and a < 2):
+        raise SystemExit('--cycle a:b with 0 <= a < b < %d (--lead: a >= 2)' % M.frame_count)
     n = b - a + 1
-    records, worst = [], 0.0
-    for r in M.records:
-        if r.sentinel:
-            continue
+    k = a if lead else 0  # the way in: frames 0..k-1, then the loop
+    live = [r for r in M.records if not r.sentinel]
+    V, worst = {}, 0.0
+    for r in live:
         if r.constant is not None:
-            records.append((r.bone, r.component, r.flags, ('const', r.constant))); continue
+            continue
         d = r.sample(float(a)) - r.sample(float(b))
         if r.component >= 3:
             d = (d + math.pi) % (2 * math.pi) - math.pi
         worst = max(worst, abs(d))
-        v = np.array([r.sample(float(a + i)) + d * i / float(n - 1) for i in range(n)])
-        records.append((r.bone, r.component, r.flags, fit_channel(v, False, tol)))  # as olivia_taunt's loops
-    mot = write_mot(n, 1, records)
+        V[(r.bone, r.component)] = [r.sample(float(i)) for i in range(k)] + [r.sample(float(a + i)) + d * i / float(n - 1) for i in range(n)]
+    if lead:
+        # From the clip's last pose (where its fidget settles into her idle) over to its own frames by frame a.
+        last = float(M.frame_count - 1)
+        ease = lambda x: x * x * (3.0 - 2.0 * x)
+        const = {(r.bone, r.component): r.constant for r in live if r.constant is not None}
+        sample = {(r.bone, r.component): r for r in live}
+        for bone in sorted({r.bone for r in live}):
+            if any((bone, c) in V for c in (3, 4, 5)):
+                e = lambda t: [sample[(bone, c)].sample(t) if (bone, c) in V else (const.get((bone, c)) or 0.0) for c in (3, 4, 5)]
+                end = Rot.from_euler('xyz', e(last))
+                out = [Slerp([0.0, 1.0], Rot.concatenate([end, Rot.from_euler('xyz', e(float(i)))]))(ease(i / float(k))).as_euler('xyz') for i in range(k)]
+                for j, c in enumerate((3, 4, 5)):
+                    if (bone, c) in V:
+                        V[(bone, c)] = list(np.unwrap(np.array([o[j] for o in out] + V[(bone, c)][k:])))
+            for c in (0, 1, 2):
+                if (bone, c) in V:
+                    v, end = V[(bone, c)], sample[(bone, c)].sample(last)
+                    for i in range(k):
+                        v[i] = end + (v[i] - end) * ease(i / float(k))
+    records = []
+    for r in live:
+        if r.constant is not None:
+            records.append((r.bone, r.component, r.flags, ('const', r.constant))); continue
+        records.append((r.bone, r.component, r.flags, fit_channel(np.array(V[(r.bone, r.component)]), False, tol)))  # as olivia_taunt's loops
+    mot = write_mot(k + n, 1, records)
     sounds, attacks = read_seq(open(in_seq, 'rb').read())
     sounds2 = [(f - a, sid) for f, sid in sounds if a <= f < b]
     # A step heard just before the seam is the one a cut-in-two pair's later row repeats after it: keep the earlier.
     sounds2 = [(f, sid) for f, sid in sounds2 if not any(0 < (f - g) % (n - 1) <= 4 for g, _ in sounds2)]
-    attacks2 = [(max(x, a) - a, min(y, b) - a if y < b else n, bits) for x, y, bits in attacks if y > a and x < b]
+    sounds2 = [(f, sid) for f, sid in sounds if f < k] + [(f + k, sid) for f, sid in sounds2]
+    attacks2 = [(0 if lead else max(x, a) - a, (min(y, b) - a if y < b else n) + k, bits) for x, y, bits in attacks if y > a and x < b]
     open(out_mot, 'wb').write(mot)
-    open(out_seq, 'wb').write(OT.write_seq(n, sounds2, attacks2))
-    print('%d frames: %d..%d as a %d-frame loop; largest difference spread %.3f' % (M.frame_count, a, b, n, worst))
+    open(out_seq, 'wb').write(OT.write_seq(k + n, sounds2, attacks2))
+    print('%d frames: %s%d..%d as a %d-frame loop (frames %d..%d); largest difference spread %.3f'
+          % (M.frame_count, '0..%d as the way in, ' % (k - 1) if lead else '', a, b, n, k, k + n - 1, worst))
     print('sounds %s; windows %s' % (sounds2, [(x, y, hex(p)) for x, y, p in attacks2]))
 
 
