@@ -3,7 +3,7 @@
     python -I tools/models/retime_mot.py <in.mot> <in.seq> <out.mot> <out.seq> --map <out:in>,<out:in>,...
         [--smooth 2] [--tolerance 0.004]
     python -I tools/models/retime_mot.py <in.mot> <in.seq> <out.mot> <out.seq> --repeat <a>:<b>[:<count>]
-        [--fade 6] [--loop 0|1] [--tolerance 0.004]
+        [--fade 6] [--loop 0|1] [--open <k>] [--tolerance 0.004]
     python -I tools/models/retime_mot.py <in.mot> <in.seq> <out.mot> <out.seq> --cycle <a>:<b> [--tolerance 0.004]
 
 --map: anchors from the new motion's frames to the old one's (both whole frames; the first 0:0, the last the new last
@@ -13,7 +13,8 @@ channel is sampled from its own curves at the old time each new frame maps to an
 the tolerance olivia_taunt.py builds with); bones, channels and flags (the IK flag on 18 / 22) stay as they were.
 --repeat: frames a..b-1 played count (1) more times after themselves (K, Dec 2: her cross jumps twice per play); at
 each seam (b -> a) the next --fade frames go over from b's continuation to a's (channel values blended linearly), so
-pick a and b with near poses. --loop sets the MOT's loop flag (default: the input's).
+pick a and b with near poses. --loop sets the MOT's loop flag (default: the input's). --open k: the first k frames
+go over from the last frame's pose (rotations slerped, eased), so a loop of it wraps without a jump.
 --cycle: frames a..b as a loop (flagged; b's pose = a's): what is left of the difference between them (rotations the
 short way round) spread evenly over the cycle (K, Dec 2: the cross jumps as her unleashed idle); sounds in a..b-1
 moved to the loop's frames (a step's second row within 4 frames after another, round the seam, dropped), windows
@@ -25,6 +26,7 @@ new end.
 import math, os, struct, sys
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
+from scipy.spatial.transform import Rotation as Rot, Slerp
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mot import Mot
 from npc_motion import fit_channel, write_mot
@@ -44,9 +46,9 @@ def main(argv):
     args = argv[1:]
     opt = lambda k, d: (args.pop(args.index(k) + 1), args.remove(k))[0] if k in args else d
     tol = float(opt('--tolerance', 0.004)); sigma = float(opt('--smooth', 2))
-    rep = opt('--repeat', None); fade = int(opt('--fade', 6)); loop = opt('--loop', None)
+    rep = opt('--repeat', None); fade = int(opt('--fade', 6)); loop = opt('--loop', None); opening = opt('--open', 0)
     if rep is not None:
-        return repeat(args, [int(x) for x in rep.split(':')], fade, tol, loop)
+        return repeat(args, [int(x) for x in rep.split(':')], fade, tol, loop, int(opening))
     cyc = opt('--cycle', None)
     if cyc is not None:
         return cycle(args, [int(x) for x in cyc.split(':')], tol)
@@ -93,7 +95,7 @@ def main(argv):
     print('windows %s -> %s' % ([(a, b, hex(p)) for a, b, p in attacks], [(a, b, hex(p)) for a, b, p in attacks2]))
 
 
-def repeat(args, rep, fade, tol, loop):
+def repeat(args, rep, fade, tol, loop, opening=0):
     in_mot, in_seq, out_mot, out_seq = args[:4]
     M = Mot(open(in_mot, 'rb').read())
     old_n = M.frame_count
@@ -110,13 +112,36 @@ def repeat(args, rep, fade, tol, loop):
     frames += [(float(f), float(f), 1.0) for f in range(b, old_n)]
     n = len(frames)
     records = []
-    for r in M.records:
-        if r.sentinel:
-            continue
+    live = [r for r in M.records if not r.sentinel]
+    V = {(r.bone, r.component): np.array([w * r.sample(t) + (1.0 - w) * r.sample(u) for t, u, w in frames])
+         for r in live if r.constant is None}
+    if opening > 0:
+        # --open k: the first k frames from the last frame's pose (rotations slerped, eased), so a loop of it wraps from
+        # its end straight into its start (K, Dec 2: her cross jumps as the unleashed idle).
+        k = min(opening, n - 1)
+        ease = lambda x: x * x * (3.0 - 2.0 * x)
+        for bone in sorted({r.bone for r in live}):
+            have = [c for c in (3, 4, 5) if (bone, c) in V]
+            if have:
+                e = lambda f: [V[(bone, c)][f] if (bone, c) in V else next((r.constant for r in live if r.bone == bone and r.component == c), 0.0) or 0.0 for c in (3, 4, 5)]
+                end = Rot.from_euler('xyz', e(n - 1))
+                out = []
+                for i in range(k):
+                    out.append(Slerp([0.0, 1.0], Rot.concatenate([end, Rot.from_euler('xyz', e(i))]))(ease(i / float(k))).as_euler('xyz'))
+                for j, c in enumerate((3, 4, 5)):
+                    if (bone, c) in V:
+                        col = np.array([o[j] for o in out] + list(V[(bone, c)][k:]))
+                        V[(bone, c)] = np.unwrap(col)
+            for c in (0, 1, 2):
+                if (bone, c) in V:
+                    v = V[(bone, c)]
+                    for i in range(k):
+                        v[i] = v[-1] + (v[i] - v[-1]) * ease(i / float(k))
+    records = []
+    for r in live:
         if r.constant is not None:
             records.append((r.bone, r.component, r.flags, ('const', r.constant))); continue
-        v = np.array([w * r.sample(t) + (1.0 - w) * r.sample(u) for t, u, w in frames])
-        records.append((r.bone, r.component, r.flags, fit_channel(v, False, tol)))
+        records.append((r.bone, r.component, r.flags, fit_channel(V[(r.bone, r.component)], False, tol)))
     mot = write_mot(n, M.loop if loop is None else int(loop), records)
     shift = lambda f: f if f < b else f + count * L
     sounds, attacks = read_seq(open(in_seq, 'rb').read())

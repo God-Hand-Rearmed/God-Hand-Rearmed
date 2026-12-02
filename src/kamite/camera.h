@@ -17,9 +17,9 @@ namespace kamite
     // [Video] SteadyIdleCamera (0/1, default 0): the player camera neither rocks nor shakes with Gene's idle; F2 >
     // Camera changes it. After the function hooks are attached (main.cpp).
     void installSteadyIdleCamera(PS2Runtime &runtime);
-    // How far (metres) the player camera's look point is raised for the player this frame (EE thread; 0 = none): the
-    // camera follows a jump up (playable Olivia's La Bomba, K Dec 2: the game's camera only follows the ground position).
-    // Applied through cPlCamera_update (installSteadyIdleCamera), so the game's own easing carries it.
+    // How far (metres) the player camera is raised for the player this frame (EE thread; 0 = none): the camera follows
+    // a jump up (playable Olivia's La Bomba, K Dec 2: the game's camera only follows the ground position). Added to the
+    // look point and the eye after cPlCamera_update (installSteadyIdleCamera), taken off again before the next one.
     void setCameraLift(float (*lift)(const uint8_t *rdram, uint32_t player));
 
     // The in-game OPTIONS (any thread): the camera, See Through and depth of field values back from GHR.ini (F2's

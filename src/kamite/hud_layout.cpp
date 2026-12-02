@@ -63,6 +63,7 @@ namespace kamite::hud
         // 0x1F5EE4) over the live scene with an invisible backdrop bigger than the screen (texture 0x3800, alpha 0):
         // an in-world screen like the tutorial pop-up, not a menu (counted as one, the picture went 4:3, Oct 25).
         constexpr uint32_t kJukeBoxTransReturn = 0x001F5EE4u;
+        constexpr uint32_t kGameOverTransReturn = 0x0013DB40u; // cCockGameOver's draw, its own layout (K's F6, Dec 2)
         // The petit devil's ring (room 0x40, r040.rel, linked at 0x799080): PetitDevilId::Trans (0x7995B8) draws two
         // layouts; the first's entry 0 is the ring's own screen fade (SetFade 0x799888 shows / hides it), full screen
         // and left shown through the fight. Counted as a menu background, the ring went 4:3 (K, Nov 2 F6 dump). The
@@ -445,6 +446,15 @@ namespace kamite::hud
                 std::snprintf(line, sizeof(line), "    slot ent %08X layout mode %u list %u pos %d (text: pos 5)", g_entry, mode,
                               mode == 6u ? rdram[(g_entry + 0x8Du) & PS2_RAM_MASK] : mode, pos);
                 dump(line);
+            }
+            // The Continue screen after dying (cCockGameOver's own layout, cIDBase_trans from its draw 0x13DAE0, return
+            // 0x13DB40; K, Dec 2: it did not register as a screen): any 2D of it makes a menu frame, as a full-screen
+            // background in a non-HUD layout does, so the picture and the mouse treat it as one the whole time it shows.
+            if (g_inIdTrans && g_idCaller == kGameOverTransReturn && !g_menuSeen && !ownNow() && !g_ownScreen)
+            {
+                g_menuSeen = true;
+                if (g_wide && g_menuMode == MenuMode::Pillarbox)
+                    setMenuAspect(true);
             }
             // The minimap's right edge, for the gold counter (at every aspect and layout: both use the same mapping).
             if (g_ctx.active && g_ctx.key == kRadar && x1 - x0 < 0.9f * width && !menuNow())

@@ -109,7 +109,8 @@ namespace kamite::olivia_player
             {kAppend, "gauge_fidget_excited", Role::GaugeFidget, -1, 1.0f},
             {kAppend, "gauge_fidget_dance", Role::GaugeFidget, -1, 1.0f},
             {kAppend, "unleashed_fidget_jumps", Role::UnleashedFidget, -1, 1.0f}, // the jumps twice (K, Dec 2)
-            {169, "unleashed_idle", Role::None, -1, 1.0f}, // idle unleashed: her cross jumps as a loop (K, Dec 2: for now)
+            {169, "unleashed_idle", Role::None, -1, 1.0f}, // idle unleashed: her cross jumps, twice, from and back to
+            // her idle pose (K, Dec 2: for now; as a cut loop the fidgets and restarts broke into it mid-jump)
             {kAppend, "injured_fidget", Role::HurtFidget, -1, 1.0f},
             {kAppend, "crazy_gesture", Role::Taunt3, -1, 1.0f},
             // Her techniques (K's picks, Dec 2) in Gene's slots, each on his clock: his frame count, his root (as the build

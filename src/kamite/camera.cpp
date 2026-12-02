@@ -961,6 +961,8 @@ namespace kamite
         }
 
         std::atomic<float (*)(const uint8_t *, uint32_t)> g_lift{nullptr};
+        std::atomic<bool> g_liftOn{true}; // KAMITE_CAMERA_LIFT=0 (environment): off, a test switch (K, Dec 2)
+        int g_liftLogged = 0;
 
         // The player's position as cPlCamera_update reads it (+0xF0 -> a cVec), or 0.
         uint32_t playerPos(const uint8_t *rdram, uint32_t player)
@@ -975,28 +977,50 @@ namespace kamite
 
         void plCameraUpdateLifted(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 
+        // The camera's lift (setCameraLift), on the camera alone: the look point and the eye (+0x200 / +0x210, y +4) raised
+        // after cPlCamera_update and last frame's raise taken off before it, so the game's own easing and checks only ever
+        // see its own camera and the player where he is. (Dec 2: the first version raised the player's position for the
+        // update; K's La Bomba then left the screen one colour. Not known which of the camera's checks did that.)
+        float g_lastLift = 0.0f;
+        uint32_t g_liftCamera = 0u;
+        void liftBy(uint8_t *rdram, uint32_t camera, float dy)
+        {
+            for (uint32_t at : {0x204u, 0x214u})
+            {
+                float v;
+                std::memcpy(&v, rdram + camera + at, 4);
+                v += dy;
+                std::memcpy(rdram + camera + at, &v, 4);
+            }
+        }
         void plCameraUpdateSteady(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            // The camera's lift (setCameraLift): the position it reads raised for the update, put back after it.
-            if (auto lift = g_lift.load(std::memory_order_relaxed))
-            {
-                uint32_t player;
-                std::memcpy(&player, rdram + kPlayerPointer, sizeof(player));
-                player &= PS2_RDRAM_SIZE - 1u;
-                const uint32_t pos = playerPos(rdram, player);
-                const float up = pos ? lift(rdram, player) : 0.0f;
-                if (up > 0.0f)
-                {
-                    float y;
-                    std::memcpy(&y, rdram + pos + 4u, 4);
-                    const float raised = y + up;
-                    std::memcpy(rdram + pos + 4u, &raised, 4);
-                    plCameraUpdateLifted(rdram, ctx, runtime);
-                    std::memcpy(rdram + pos + 4u, &y, 4);
-                    return;
-                }
-            }
+            const uint32_t camera = GPR_U32(ctx, 4) & (PS2_RDRAM_SIZE - 1u);
+            const bool ok = camera >= 0x100000u && camera + 0x220u <= PS2_RDRAM_SIZE;
+            if (ok && camera == g_liftCamera && g_lastLift > 0.0f)
+                liftBy(rdram, camera, -g_lastLift);
+            g_lastLift = 0.0f;
             plCameraUpdateLifted(rdram, ctx, runtime);
+            auto lift = g_lift.load(std::memory_order_relaxed);
+            if (!ok || !lift || !g_liftOn.load(std::memory_order_relaxed))
+                return;
+            uint32_t player;
+            std::memcpy(&player, rdram + kPlayerPointer, sizeof(player));
+            player &= PS2_RDRAM_SIZE - 1u;
+            const float up = playerPos(rdram, player) ? lift(rdram, player) : 0.0f;
+            if (!(up > 0.0f) || !std::isfinite(up))
+                return;
+            g_lastLift = std::min(up, 1.0f);
+            g_liftCamera = camera;
+            liftBy(rdram, camera, g_lastLift);
+            if (g_liftLogged < 64) // what the camera is with it, for the log (K's test of La Bomba)
+            {
+                float c[8];
+                std::memcpy(c, rdram + camera + 0x200u, sizeof(c));
+                ++g_liftLogged;
+                KM_INFO(Game, "camera lift " << g_lastLift << ": look " << c[0] << ' ' << c[1] << ' ' << c[2] << ", eye " << c[4] << ' ' << c[5] << ' '
+                                             << c[6]);
+            }
         }
 
         void plCameraUpdateLifted(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -1364,6 +1388,8 @@ namespace kamite
         }
         g_tiltDegrees = envValue("KAMITE_CAMERA_TILT", 0.0f, -30.0f, 30.0f);
         {
+            if (const char *lift = std::getenv("KAMITE_CAMERA_LIFT"); lift && *lift)
+                g_liftOn = *lift != '0';
             const char *steady = std::getenv("KAMITE_STEADY_IDLE_CAMERA");
             g_steadyIdle = steady && *steady && *steady != '0';
         }

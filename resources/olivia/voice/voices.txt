@@ -2,7 +2,7 @@
 200 woohoohoo.ogg
 201 screaming_die.ogg
 202 strike1.ogg
-203 pain_dah.ogg
+203 strike_dah.ogg
 204 strike6.ogg
 205 strain_huh.ogg
 226 strike5.ogg
