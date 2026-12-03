@@ -4,7 +4,7 @@ place of his (resources/olivia/*.mot / *.seq; claude/later.md "Olivia's taunts",
 
     python -I tools/models/olivia_taunt.py <clip.fbx> <extracted em/ema0.dat> <out.mot> <out.seq>
         [--kind taunt|fidget|loop|walk] [--voice <sound id> --voice-frame <frame>] [--upright] [--trim <a>:<b>]
-        [--stance <extracted em/em00.dat>] [--settle] [--carry] [--lead] [--times <n>] [--no-upright] [--slide]
+        [--stance <extracted em/em00.dat>] [--settle] [--carry] [--lead] [--out-as-in] [--times <n>] [--no-upright] [--slide]
         [--cycle <a>:<b>] [--speed <m/s>] [--reverse]
         [--tolerance 0.004]
         [--report <hands.txt>]
@@ -20,6 +20,8 @@ in-place clip's speed, --reverse played backwards: a back-pedal): the build matc
 --lead (with --stance): frames added before the clip in which she goes over from her idle into its first pose (lead_in:
 settle's way, backwards) instead of stance_steps changing its first frames (K, Dec 2: a blend in or out must not take
 any of the clip's frames).
+--out-as-in (with --lead --settle): a clip that ends on its first frame (within 0.01) goes out the way it came in,
+backwards (K, Dec 3: Snake Dance).
 --carry (with --settle): the settle starts moving as the clip ends, slowing (settle's carry), for a clip that stops
 mid-move.
 --times n (fidget): the whole clip played n times (its last frame must be its first: each repeat starts at its frame
@@ -112,6 +114,10 @@ def retarget(names, bind, mats, fps, bones, RB, step=None):
     K = {k: i for i, k in enumerate(names)}
     step = step or max(1, int(round(fps / 30.0)))
     frames = list(range(0, len(mats), step))
+    if frames[-1] != len(mats) - 1 and float(np.abs(mats[0] - mats[-1]).max()) < 1e-6:
+        # A clip that ends on its first frame whose last frame the 30 FPS steps miss (K, Dec 3: Snake Dance, 916 at 60:
+        # 0..914 left it a 60th of a second short of its first pose): its last frame too (the last step half a frame).
+        frames.append(len(mats) - 1)
     D = lambda f, n: ortho(A @ (mats[f][K[M_ + n]][:3, :3] @ np.linalg.inv(bind[K[M_ + n]][:3, :3])) @ A.T)
     P = lambda f, n: A @ mats[f][K[M_ + n]][:3, 3]
     leg_src = bind[K[M_ + 'RightUpLeg']][2, 3] - bind[K[M_ + 'RightFoot']][2, 3]
@@ -546,6 +552,9 @@ def main(argv):
     carry = '--carry' in args
     if carry:
         args.remove('--carry')
+    out_as_in = '--out-as-in' in args
+    if out_as_in:
+        args.remove('--out-as-in')
     straight = '--no-upright' not in args
     if not straight:
         args.remove('--no-upright')
@@ -598,6 +607,8 @@ def main(argv):
     if slide:
         slide_steps(seq, kind == 'loop')
     head = 0
+    pose_vec = lambda fr: np.concatenate([fr['hips']] + [np.asarray(fr['E'][b]) for b in ROT3 + ROT1])
+    same_ends = float(np.abs(pose_vec(seq[0]) - pose_vec(seq[-1])).max()) < 0.01
     if stance:
         if not lead:
             stance_steps(seq, idle_stance(stance), ends=(False,) if calm else (False, True))
@@ -608,6 +619,11 @@ def main(argv):
         if lead:
             lead_in(seq, idle_pose(stance))
             head = STEP_FRAMES
+            if calm and out_as_in:
+                if not same_ends:
+                    raise SystemExit('--out-as-in: the clip does not end on its first frame')
+                # The clip ends on its first frame (K, Dec 3: Snake Dance): its way out is its way in backwards.
+                seq[-STEP_FRAMES:] = seq[:STEP_FRAMES][::-1]
     wins = [(w[0] + head, w[1] + head) + tuple(w[2:]) for w in wins]
     mot = build_mot(seq, tol, 1 if kind == 'loop' else 0)
     Mot(mot)
