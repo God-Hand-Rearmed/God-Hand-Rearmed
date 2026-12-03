@@ -21,6 +21,10 @@ only when the map is not the identity (his clock kept: his files as they are).
 viewer cannot mirror a disc clip): left and right bones swapped (5-10 <-> 11-16, 18-21 <-> 22-25, by her skeleton's
 rest offsets), translation x and rotation y / z negated (her bones carry no rest rotation: S R S, S = diag(-1, 1, 1),
 is Euler (x, -y, -z)), the root's too.
+--settle-root dx:dz: her root moved by that much (m) over the settle, eased the same way (a foot kept planted).
+--his-root: his root records (travel, turn) in place of hers (his frame count only): the standing rule for techniques.
+--own-hits: her clip's hit rows (attack params with bit 1 or 2) on the new clock in place of his hit rows, row for row
+(their params his); the counts must match.
 --steps: his footstep sounds (id 70), in order, on her own clip's footsteps instead (the enemies' id 170 rows of the
 clip's SEQ, entry + 1, through --map backwards); the counts must match.
 """
@@ -84,7 +88,13 @@ def main(argv):
     mirror = '--mirror' in a
     if mirror:
         a.remove('--mirror')
-    settle = opt('--settle', None)
+    settle = opt('--settle', None); sroot = opt('--settle-root', None)
+    his_root = '--his-root' in a
+    if his_root:
+        a.remove('--his-root')
+    own_hits = '--own-hits' in a
+    if own_hits:
+        a.remove('--own-hits')
     em_path, entry, pl_path, slot, out_dir, name = a[0], int(a[1]), a[2], int(a[3]), a[4], a[5]
     em = dat_read(open(em_path, 'rb').read()); pl = dat_read(open(pl_path, 'rb').read())
     if em[entry][0] != 'MOT' or pl[slot][0] != 'MOT' or pl[slot + 1][0] != 'SEQ':
@@ -103,9 +113,10 @@ def main(argv):
         goal = {(r.bone, r.component): r.sample(0.0) for r in G.records if not r.sentinel}
     N = n + ns
     ease = lambda k: (k / ns) ** 2 * (3 - 2 * k / ns)
+    shift = dict(zip((0, 2), map(float, sroot.split(':')))) if sroot else {}
     recs = []
     for r in C.records:
-        if r.sentinel or r.bone in GC.CAMERA:
+        if r.sentinel or r.bone in GC.CAMERA or (his_root and r.bone == 255):
             continue
         sign = -1.0 if mirror and r.component in (0, 4, 5) else 1.0
         ob = PAIR.get(r.bone, r.bone) if mirror else r.bone
@@ -113,7 +124,7 @@ def main(argv):
         if r.bone == 255 and r.constant is None:
             v = v - v[0]                 # her root from 0 at the new frame 0 (a trimmed start moved it)
         if ns:
-            last = v[-1]; g = goal.get((ob, r.component), last) if ob != 255 else last
+            last = v[-1]; g = goal.get((ob, r.component), last) if ob != 255 else last + shift.get(r.component, 0.0)
             if r.component >= 3:
                 g = last + (g - last + np.pi) % (2 * np.pi) - np.pi
             v = np.concatenate([v, [last + (g - last) * ease(k) for k in range(1, ns + 1)]])
@@ -121,6 +132,10 @@ def main(argv):
         recs.append((ob, r.component, r.flags, rec))
     if not any(r[0] == 26 and r[1] == 3 for r in recs):
         recs.append((26, 3, 0, ('const', 0.0)))
+    if his_root:
+        if H.frame_count != N:
+            raise SystemExit('--his-root: his %d frames, the new motion %d' % (H.frame_count, N))
+        recs += GC.records(his, lambda b: b == 255)
     recs.sort(key=lambda r: (-1 if r[0] == 255 else r[0], r[1]))
     # SEQ map (his frames -> the new ones); his parts camera on it.
     n_his = H.frame_count
@@ -144,7 +159,7 @@ def main(argv):
     live = {(r.bone, r.component): r for r in C.records if not r.sentinel}
     for r in check.records:
         k = (PAIR.get(r.bone, r.bone) if mirror else r.bone, r.component)
-        if r.sentinel or r.bone in GC.CAMERA or k not in live:
+        if r.sentinel or r.bone in GC.CAMERA or k not in live or (his_root and r.bone == 255):
             continue
         sign = -1.0 if mirror and r.component in (0, 4, 5) else 1.0
         z = live[k].sample(float(t[0])) if r.bone == 255 and live[k].constant is None else 0.0
@@ -155,6 +170,18 @@ def main(argv):
     for k in (2, 3):
         if slot + k < len(pl) and pl[slot + k][0] == 'SEQ' and all(pl[slot + j][0] == 'SEQ' for j in range(1, k)):
             seqs.append(None if identity else remap_seq(pl[slot + k][1], fwd, n_his, N))
+    if own_hits:   # her clip's hit rows (bits 1 / 2) on the new clock in place of his, row for row
+        back = lambda f: int(np.argmin(np.abs(t - f)))
+        hers = sorted((x['first'], x['last']) for x in S.read(em[entry + 1][1])['attack'] if struct.unpack('<I', bytes(x['params']))[0] & 3)
+        for i, sq in enumerate(seqs):
+            if sq is None:
+                continue
+            b = bytearray(sq); rows = sorted((r for r in S.read(sq)['attack'] if struct.unpack('<I', bytes(r['params']))[0] & 3), key=lambda r: r['first'])
+            if len(rows) != len(hers):
+                raise SystemExit('--own-hits: his %d hit rows, her clip %d' % (len(rows), len(hers)))
+            for r, (f0, f1) in zip(rows, hers):
+                struct.pack_into('<HH', b, r['at'], back(f0), back(f1))
+            seqs[i] = bytes(b)
     if steps:
         back = lambda f: int(np.argmin(np.abs(t - f)))
         hers = sorted(back(r['frame']) for r in S.read(em[entry + 1][1])['sound'] if r['sound'] == 170 and amap[0][1] <= r['frame'] <= amap[-1][1])

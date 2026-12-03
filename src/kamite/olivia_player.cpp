@@ -120,7 +120,7 @@ namespace kamite::olivia_player
             {177, "atk_backfist_strike", Role::None, -1, 1.0f},
             {282, "atk_pimp_hand", Role::None, -1, 1.0f}, // Pimp Hand / Pimp Smack / Godly Smack
             {200, "atk_high_kick", Role::None, -1, 1.0f},
-            {471, "atk_heel_drop", Role::None, -1, 1.0f},
+            {471, "atk_heel_drop_b", Role::None, -1, 1.0f}, // K's disc pick (Dec 3), her own steps; the earlier atk_heel_drop kept in resources
             {336, "atk_reverse_sweep", Role::None, -1, 1.0f},
             {267, "atk_left_roundhouse", Role::None, -1, 1.0f},
             {360, "atk_hand_plant_kick", Role::None, -1, 1.0f},
@@ -136,8 +136,11 @@ namespace kamite::olivia_player
             // glowing / unleashed SEQs where her frame count is her own).
             {13, "evade_left", Role::None, -1, 1.0f},  // his 16 frames, her own (longer) sidestep
             {15, "evade_right", Role::None, -1, 1.0f},
-            {19, "evade_back", Role::None, -1, 1.0f},  // his 22 frames: her take-off and landing on his (his dust at 13), then into her idle
-            {52, "divine_smash", Role::None, -1, 1.0f}, // the reel: her run-up quicker, held where he holds (his SEQ x0.1), 94 frames
+            {19, "evade_back", Role::None, -1, 1.0f},  // his 22 frames: her take-off and landing on his (his dust at 13), then into her idle on her back foot
+            {113, "move_113", Role::None, -1, 1.0f},   // her own 52 frames (his 59), hit at 23 (his 16); his camera on her clock
+            {326, "move_326", Role::None, -1, 1.0f},   // her own motion (her x1.3 in its 50 frames; his 43) and her hit window 14-24
+            {398, "atk_double_snap_kick", Role::None, -1, 1.0f}, // mirrored to his legs, his root
+            {259, "atk_triple_side_kick", Role::None, -1, 1.0f}, // her own steps
             {81, "hit_81", Role::None, -1, 1.0f},      // her own 78 frames (his 74), her own knockback
             {92, "hit_92", Role::None, -1, 1.0f},      // his 41 frames
             {63, "move_63", Role::None, -1, 1.0f},     // her own 51 frames (his 42), hit at 16 (his 12)
