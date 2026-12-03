@@ -65,6 +65,7 @@ namespace kamite::olivia_player
             float rate = 1.0f;
             int match = -1;
             bool asIs = false;
+            std::vector<uint8_t> more[2]; // asIs: the SEQs for `slot` + 2 / + 3 (his glowing / unleashed ones), when given
         };
         std::vector<Loop> loops;
         int hand2 = 0, hand3 = 1;    // her hand for Gene's shape 02 (spread palm) / 03 (pointing): 0 relaxed, 1 fist,

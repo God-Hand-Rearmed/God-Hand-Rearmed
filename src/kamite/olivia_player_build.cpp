@@ -1202,6 +1202,15 @@ namespace kamite::olivia_player
             {
                 pl[l.slot].bytes = std::move(mot);
                 pl[l.slot + 1].bytes = std::move(seq);
+                // His glowing / unleashed SEQs on her clock (asIs, rate 1 only: no speed window is put on them).
+                for (size_t j = 0; l.asIs && std::fabs(out.rates[k] - 1.0f) <= 1e-6f && j < 2; ++j)
+                {
+                    const size_t e = l.slot + 2 + j;
+                    if (l.more[j].size() < 0x20 || std::memcmp(l.more[j].data(), "SEQ", 4) != 0 || e >= pl.size() || !entryIs(pl[e], "SEQ") ||
+                        (j == 1 && !entryIs(pl[l.slot + 2], "SEQ")))
+                        break;
+                    pl[e].bytes = l.more[j];
+                }
             }
             ++out.loops;
         }

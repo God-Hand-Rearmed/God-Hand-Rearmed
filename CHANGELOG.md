@@ -4,6 +4,7 @@ Newest first, one line per change; the code comments say how.
 
 ## December 3, 2026
 
+- Olivia (Pre-Alpha): her own sidesteps (longer), back evade, two hit reactions (one with a longer knockback) and two contextual moves.
 - Performance: the native code's undo memory (what lets a native step aside for the original part-way) is one shared, preallocated log; about half its cost is gone.
 
 ## December 2, 2026

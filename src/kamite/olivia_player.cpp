@@ -131,6 +131,16 @@ namespace kamite::olivia_player
             {49, "atk_la_bomba", Role::None, -1, 1.0f},   // La Bomba (a roulette move: its SEQ 50; 51 stays his)
             {189, "atk_high_side_kick", Role::None, -1, 1.0f},
             {204, "atk_knee_strike", Role::None, -1, 1.0f},
+            // K's disc picks (Dec 3; tools/models/disc_pick.py): motions from the disc in his evades, two hit reactions and two
+            // contextual moves, his SEQs on their clocks (his parts camera; resources/olivia/<name>.2 / .3.seq: his
+            // glowing / unleashed SEQs where her frame count is her own).
+            {13, "evade_left", Role::None, -1, 1.0f},  // his 16 frames, her own (longer) sidestep
+            {15, "evade_right", Role::None, -1, 1.0f},
+            {19, "evade_back", Role::None, -1, 1.0f},  // his 22 frames, not sped up (K: judged in game)
+            {81, "hit_81", Role::None, -1, 1.0f},      // her own 78 frames (his 74), her own knockback
+            {92, "hit_92", Role::None, -1, 1.0f},      // his 41 frames
+            {63, "move_63", Role::None, -1, 1.0f},     // her own 51 frames (his 42), hit at 16 (his 12)
+            {193, "move_193", Role::None, -1, 1.0f},   // his 37 frames, hit at his 15, mirrored to his hand
         };
         // The entries her motions got (0: not made); fidget lists: 0 normal, 1 full gauge, 2 critical health, 3 unleashed.
         struct Her
@@ -748,6 +758,10 @@ namespace kamite::olivia_player
                 KM_WARN(Boot, "olivia: resources/olivia/" << pick.name << " is missing; left out");
                 loop.mot.clear(), loop.seq.clear();
             }
+            else
+                for (int k = 0; k < 2; ++k) // optional: his glowing / unleashed SEQs on her clock
+                    if (std::filesystem::exists(dir / (std::string(pick.name) + "." + std::to_string(k + 2) + ".seq")))
+                        readFile(dir / (std::string(pick.name) + "." + std::to_string(k + 2) + ".seq"), loop.more[k]);
             in.loops.push_back(std::move(loop));
         }
         if (!readDisc("pl/pl00.dat", in.pl00) || !readDisc("em/ema0.dat", in.ema0) ||
