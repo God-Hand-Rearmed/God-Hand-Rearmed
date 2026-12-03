@@ -84,6 +84,7 @@ def main(argv):
     mirror = '--mirror' in a
     if mirror:
         a.remove('--mirror')
+    settle = opt('--settle', None)
     em_path, entry, pl_path, slot, out_dir, name = a[0], int(a[1]), a[2], int(a[3]), a[4], a[5]
     em = dat_read(open(em_path, 'rb').read()); pl = dat_read(open(pl_path, 'rb').read())
     if em[entry][0] != 'MOT' or pl[slot][0] != 'MOT' or pl[slot + 1][0] != 'SEQ':
@@ -95,21 +96,49 @@ def main(argv):
     if amap[-1][1] > C.frame_count - 1:
         raise SystemExit('--map: the clip has %d frames' % C.frame_count)
     t = clock(amap, n, sigma)
+    ns, goal = 0, {}
+    if settle:
+        sf, se, ns = settle.split(':'); ns = int(ns)
+        G = Mot(dat_read(open(sf, 'rb').read())[int(se)][1])
+        goal = {(r.bone, r.component): r.sample(0.0) for r in G.records if not r.sentinel}
+    N = n + ns
+    ease = lambda k: (k / ns) ** 2 * (3 - 2 * k / ns)
     recs = []
     for r in C.records:
         if r.sentinel or r.bone in GC.CAMERA:
             continue
         sign = -1.0 if mirror and r.component in (0, 4, 5) else 1.0
-        v = np.array([r.sample(float(x)) for x in t])
+        ob = PAIR.get(r.bone, r.bone) if mirror else r.bone
+        v = sign * np.array([r.sample(float(x)) for x in t])
         if r.bone == 255 and r.constant is None:
             v = v - v[0]                 # her root from 0 at the new frame 0 (a trimmed start moved it)
-        rec = ('const', sign * r.constant) if r.constant is not None else fit_channel(sign * v, False, tol)
-        recs.append((PAIR.get(r.bone, r.bone) if mirror else r.bone, r.component, r.flags, rec))
+        if ns:
+            last = v[-1]; g = goal.get((ob, r.component), last) if ob != 255 else last
+            if r.component >= 3:
+                g = last + (g - last + np.pi) % (2 * np.pi) - np.pi
+            v = np.concatenate([v, [last + (g - last) * ease(k) for k in range(1, ns + 1)]])
+        rec = ('const', float(v[0])) if np.ptp(v) == 0.0 else fit_channel(v, False, tol)
+        recs.append((ob, r.component, r.flags, rec))
     if not any(r[0] == 26 and r[1] == 3 for r in recs):
         recs.append((26, 3, 0, ('const', 0.0)))
-    recs += GC.records(his, lambda b: b in GC.CAMERA)
     recs.sort(key=lambda r: (-1 if r[0] == 255 else r[0], r[1]))
-    mot = write_mot(n, C.loop, recs)
+    # SEQ map (his frames -> the new ones); his parts camera on it.
+    n_his = H.frame_count
+    smap = anchors(smap) if smap else [(0, 0), (n_his - 1, N - 1)]
+    sx = [p for p, _ in smap]; sy = [q for _, q in smap]
+    if sx[0] != 0 or sx[-1] != n_his - 1 or sy[0] != 0 or sy[-1] != N - 1 or any(np.diff(sx) <= 0) or any(np.diff(sy) <= 0):
+        raise SystemExit('--seq-map: increasing anchors from 0:0 to %d:%d' % (n_his - 1, N - 1))
+    identity = n_his == N and all(p == q for p, q in smap)
+    if identity:
+        recs += GC.records(his, lambda b: b in GC.CAMERA)
+    else:
+        th = np.interp(np.arange(N, dtype=float), sy, sx)
+        for r in H.records:
+            if not r.sentinel and r.bone in GC.CAMERA:
+                recs.append((r.bone, r.component, r.flags, ('const', r.constant) if r.constant is not None else
+                             fit_channel(np.array([r.sample(float(x)) for x in th]), False, tol)))
+    recs.sort(key=lambda r: (-1 if r[0] == 255 else r[0], r[1]))
+    mot = write_mot(N, C.loop, recs)
     check = Mot(mot)
     err = 0.0
     live = {(r.bone, r.component): r for r in C.records if not r.sentinel}
@@ -121,17 +150,11 @@ def main(argv):
         z = live[k].sample(float(t[0])) if r.bone == 255 and live[k].constant is None else 0.0
         err = max(err, max(abs(r.sample(float(f)) - sign * (live[k].sample(float(t[f])) - z)) for f in range(n)))
     # SEQ: his, on the new clock.
-    n_his = H.frame_count
-    smap = anchors(smap) if smap else [(0, 0), (n_his - 1, n - 1)]
-    sx = [p for p, _ in smap]; sy = [q for _, q in smap]
-    if sx[0] != 0 or sx[-1] != n_his - 1 or sy[0] != 0 or sy[-1] != n - 1 or any(np.diff(sx) <= 0) or any(np.diff(sy) <= 0):
-        raise SystemExit('--seq-map: increasing anchors from 0:0 to %d:%d' % (n_his - 1, n - 1))
     fwd = lambda v: float(np.interp(v, sx, sy))
-    identity = n_his == n and all(p == q for p, q in smap)
-    seqs = [remap_seq(pl[slot + 1][1], fwd, n_his, n)]
+    seqs = [remap_seq(pl[slot + 1][1], fwd, n_his, N)]
     for k in (2, 3):
         if slot + k < len(pl) and pl[slot + k][0] == 'SEQ' and all(pl[slot + j][0] == 'SEQ' for j in range(1, k)):
-            seqs.append(None if identity else remap_seq(pl[slot + k][1], fwd, n_his, n))
+            seqs.append(None if identity else remap_seq(pl[slot + k][1], fwd, n_his, N))
     if steps:
         back = lambda f: int(np.argmin(np.abs(t - f)))
         hers = sorted(back(r['frame']) for r in S.read(em[entry + 1][1])['sound'] if r['sound'] == 170 and amap[0][1] <= r['frame'] <= amap[-1][1])
@@ -154,7 +177,7 @@ def main(argv):
                                                          [(x['first'], x['last'], hex(struct.unpack('<I', bytes(x['params']))[0])) for x in r['attack']],
                                                          [x['frame'] for x in r['effect']])
     print('%s: clip %d frames -> %d%s (map %s, smooth %g), his %d; max curve error %.4f; camera: his %d records' % (
-        name, C.frame_count, n, ', mirrored' if mirror else '', ','.join('%d:%d' % p for p in amap), sigma, n_his, err,
+        name, C.frame_count, N, (', mirrored' if mirror else '') + (', settled %d frames' % ns if ns else ''), ','.join('%d:%d' % p for p in amap), sigma, n_his, err,
         sum(1 for r in recs if r[0] in GC.CAMERA)))
     print('  clip time at new frames: %s' % ' '.join('%d:%.1f' % (f, t[f]) for f in range(0, n, max(1, n // 12))))
     print('  his  %s' % show(pl[slot + 1][1]))

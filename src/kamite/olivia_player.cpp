@@ -136,7 +136,8 @@ namespace kamite::olivia_player
             // glowing / unleashed SEQs where her frame count is her own).
             {13, "evade_left", Role::None, -1, 1.0f},  // his 16 frames, her own (longer) sidestep
             {15, "evade_right", Role::None, -1, 1.0f},
-            {19, "evade_back", Role::None, -1, 1.0f},  // his 22 frames, not sped up (K: judged in game)
+            {19, "evade_back", Role::None, -1, 1.0f},  // his 22 frames: her take-off and landing on his (his dust at 13), then into her idle
+            {52, "divine_smash", Role::None, -1, 1.0f}, // the reel: her run-up quicker, held where he holds (his SEQ x0.1), 94 frames
             {81, "hit_81", Role::None, -1, 1.0f},      // her own 78 frames (his 74), her own knockback
             {92, "hit_92", Role::None, -1, 1.0f},      // his 41 frames
             {63, "move_63", Role::None, -1, 1.0f},     // her own 51 frames (his 42), hit at 16 (his 12)
