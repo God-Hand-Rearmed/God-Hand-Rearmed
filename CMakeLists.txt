@@ -37,6 +37,17 @@ set(PS2X_ENABLE_FFMPEG ${KAMITE_FFMPEG} CACHE BOOL "" FORCE)
 # PlayStation, Switch and Steam controllers, vibration. OFF (or PS2X_SDL_INPUT=0 at run time): GLFW's gamepads.
 option(KAMITE_SDL_INPUT "Read controllers through SDL3" ON)
 set(PS2X_ENABLE_SDL_INPUT ${KAMITE_SDL_INPUT} CACHE BOOL "" FORCE)
+# The new renderer (the SDL_GPU swap, step 3: the tech deck's claude/swap-plan.md): drawn beside the GS on SDL_GPU in dev replays
+# (KAMITE_GPU_CHECK=1), play unchanged until the swap goes live. Builds SDL3 with its GPU and video subsystems (Linux: no
+# window system yet, offscreen and dummy only) and the shaders while the game builds (tools/gpu_shaderc). Windows and Linux.
+if(WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
+    set(KAMITE_GPU_DEFAULT ON)
+else()
+    set(KAMITE_GPU_DEFAULT OFF)
+endif()
+option(KAMITE_GPU "The new renderer beside the GS (SDL_GPU)" ${KAMITE_GPU_DEFAULT})
+set(PS2X_ENABLE_SDL_GPU ${KAMITE_GPU} CACHE BOOL "" FORCE)
+set(KAMITE_GPU_SHADERC "" CACHE FILEPATH "A gpu_shaderc already built (the cloud kit's); empty: built here from shaderc")
 # The launcher's Add to Steam button (a non-Steam shortcut with library art); not on Android.
 if(ANDROID)
     set(KAMITE_STEAM_SHORTCUT_DEFAULT OFF)
@@ -97,6 +108,35 @@ if(KAMITE_PCSX2_GS AND (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT AND
         target_link_libraries(kamite PRIVATE pcsx2gs_api) # the F2 menu's UI table (src/kamite/camera.cpp)
     endif()
     target_link_libraries(ps2_runtime PRIVATE pcsx2gs_api)
+endif()
+
+# The new renderer's shaders (src/kamite/render/gpu/shaders/shaders.txt) into gpu_shaders.h, with the shaderc the GS compiles
+# its own with (thirdparty/pcsx2-gs/shaderc.cmake: the same version and options)
+if(KAMITE_GPU AND TARGET kamite)
+    if(KAMITE_GPU_SHADERC)
+        set(KAMITE_GPU_SHADERC_EXE "${KAMITE_GPU_SHADERC}")
+        set(KAMITE_GPU_SHADERC_DEP "")
+    else()
+        if(NOT TARGET shaderc)
+            include("${CMAKE_SOURCE_DIR}/thirdparty/pcsx2-gs/shaderc.cmake")
+        endif()
+        add_executable(gpu_shaderc EXCLUDE_FROM_ALL tools/gpu_shaderc/gpu_shaderc.cpp)
+        target_link_libraries(gpu_shaderc PRIVATE shaderc)
+        set_target_properties(gpu_shaderc PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
+        set(KAMITE_GPU_SHADERC_EXE "$<TARGET_FILE:gpu_shaderc>")
+        set(KAMITE_GPU_SHADERC_DEP gpu_shaderc)
+    endif()
+    set(KAMITE_GPU_SHADER_DIR "${CMAKE_SOURCE_DIR}/src/kamite/render/gpu/shaders")
+    set(KAMITE_GPU_SHADERS_H "${CMAKE_BINARY_DIR}/generated_gpu/kamite/render/gpu/gpu_shaders.h")
+    file(GLOB KAMITE_GPU_SHADER_SOURCES CONFIGURE_DEPENDS "${KAMITE_GPU_SHADER_DIR}/*.glsl")
+    add_custom_command(OUTPUT "${KAMITE_GPU_SHADERS_H}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/generated_gpu/kamite/render/gpu"
+        COMMAND "${KAMITE_GPU_SHADERC_EXE}" "${KAMITE_GPU_SHADER_DIR}/shaders.txt" "${KAMITE_GPU_SHADER_DIR}" "${KAMITE_GPU_SHADERS_H}"
+        DEPENDS "${KAMITE_GPU_SHADER_DIR}/shaders.txt" ${KAMITE_GPU_SHADER_SOURCES} ${KAMITE_GPU_SHADERC_DEP}
+        COMMENT "The new renderer's shaders (gpu_shaderc)" VERBATIM)
+    add_custom_target(kamite_gpu_shaders DEPENDS "${KAMITE_GPU_SHADERS_H}")
+    add_dependencies(kamite kamite_gpu_shaders)
+    target_include_directories(kamite PRIVATE "${CMAKE_BINARY_DIR}/generated_gpu")
 endif()
 
 # Tests registered with CTest (ctest --test-dir <build dir>). pcsx2_gs_smoke: libpcsx2gs.so rendering and presenting

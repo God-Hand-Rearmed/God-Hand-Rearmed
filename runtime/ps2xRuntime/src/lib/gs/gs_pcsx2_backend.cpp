@@ -1,6 +1,7 @@
 #include "runtime/gs/gs_pcsx2_backend.h"
 #include "runtime/ps2_native_screen.h"
 #include "runtime/gs/gs_aspect.h"
+#include "runtime/gs/gs_frame_list.h"
 #include "runtime/gs/gs_shader_notice.h"
 
 #include <algorithm>
@@ -843,6 +844,7 @@ void GSPcsx2Backend::SetOsd(const char *top, uint32_t topRgba, float topAlpha, c
 
 bool GSPcsx2Backend::SetOption(const char *key, const char *value)
 {
+    ps2x::gs::frame::option(key, value); // the swap's step 3: the new renderer beside the GS takes the GS's settings too
     if (!g_setOption)
         return false;
     g_setOption(key, value);
@@ -1047,6 +1049,17 @@ bool GSPcsx2Backend::EnsureOpen()
     if (const char *first = std::getenv("PS2X_PCSX2_TEXTURE_FIRST"); first && *first)
         options += std::string("texture_first=") + first + ";";
     params.options = options.c_str();
+    // the swap's step 3: the settings the GS opens with, for the new renderer beside it
+    ps2x::gs::frame::option("scale", std::to_string(params.scale).c_str());
+    for (size_t at = 0; at < options.size();)
+    {
+        const size_t end = options.find(';', at), eq = options.find('=', at);
+        if (end == std::string::npos)
+            break;
+        if (eq != std::string::npos && eq < end)
+            ps2x::gs::frame::option(options.substr(at, eq - at).c_str(), options.substr(eq + 1, end - eq - 1).c_str());
+        at = end + 1;
+    }
     noticeBegin(cacheDir);
     m_open = g_api->open(&params) != 0;
     m_failed = !m_open;

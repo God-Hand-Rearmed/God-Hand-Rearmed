@@ -105,9 +105,11 @@ else()
     # controllers without Steam/DS4Windows); the window stays raylib's. Built as SDL3.dll next to the executable, which
     # a launcher can also load to list the controllers. PS2X_SDL_INPUT=0 at run time reads GLFW's gamepads instead.
     option(PS2X_ENABLE_SDL_INPUT "Read controllers through SDL3" ON)
+    # The new renderer (Kamite's KAMITE_GPU, the SDL_GPU swap): SDL3 with its GPU subsystem and the video subsystem it needs
+    option(PS2X_ENABLE_SDL_GPU "Build SDL3's GPU subsystem (the new renderer)" OFF)
     # Linux desktop too (the Steam Deck included): libSDL3.so.0 next to GHR (its RPATH is $ORIGIN, src/CMakeLists.txt).
     # SDL3 opens udev, hidapi's hidraw and evdev itself at run time, so nothing more is linked.
-    if(PS2X_ENABLE_SDL_INPUT AND (WIN32 OR (UNIX AND NOT APPLE AND NOT PS2X_IS_ANDROID)))
+    if((PS2X_ENABLE_SDL_INPUT OR PS2X_ENABLE_SDL_GPU) AND (WIN32 OR (UNIX AND NOT APPLE AND NOT PS2X_IS_ANDROID)))
         set(SDL_SHARED ON CACHE BOOL "" FORCE)
         set(SDL_STATIC OFF CACHE BOOL "" FORCE)
         set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
@@ -117,11 +119,25 @@ else()
         foreach(subsystem AUDIO GPU RENDER CAMERA DIALOG TRAY POWER)
             set(SDL_${subsystem} OFF CACHE BOOL "" FORCE)
         endforeach()
+        if(PS2X_ENABLE_SDL_GPU)
+            set(SDL_GPU ON CACHE BOOL "" FORCE)
+        endif()
         if(NOT WIN32)
-            # Only SDL_INIT_GAMEPAD is used (ps2_host_gamepads.cpp); the window is raylib's. Without its video
+            # The controllers use only SDL_INIT_GAMEPAD (ps2_host_gamepads.cpp); the window is raylib's. Without its video
             # subsystem SDL3 needs none of X11 / Wayland, and it keeps the joystick, gamepad, haptic, hidapi and
-            # events pieces the controllers use. Windows keeps its video subsystem as before.
-            set(SDL_VIDEO OFF CACHE BOOL "" FORCE)
+            # events pieces the controllers use. Windows keeps its video subsystem as before. The new renderer
+            # (PS2X_ENABLE_SDL_GPU) needs the video subsystem for SDL_GPU, but no window yet (it draws offscreen until
+            # the swap's step 4): its offscreen and dummy drivers only, still no X11 / Wayland.
+            if(PS2X_ENABLE_SDL_GPU)
+                set(SDL_VIDEO ON CACHE BOOL "" FORCE)
+                foreach(subsystem X11 WAYLAND KMSDRM OPENGL OPENGLES)
+                    set(SDL_${subsystem} OFF CACHE BOOL "" FORCE)
+                endforeach()
+                set(SDL_VULKAN ON CACHE BOOL "" FORCE)
+                set(SDL_OFFSCREEN ON CACHE BOOL "" FORCE)
+            else()
+                set(SDL_VIDEO OFF CACHE BOOL "" FORCE)
+            endif()
             set(SDL_UNIX_CONSOLE_BUILD ON CACHE BOOL "" FORCE)
         endif()
         FetchContent_Declare(
@@ -604,7 +620,7 @@ FetchContent_Declare(ps2x_libchdr
 FetchContent_MakeAvailable(ps2x_libchdr)
 set(BUILD_SHARED_LIBS ${PS2X_SHARED_LIBS_SAVED})
 target_link_libraries(ps2_runtime PRIVATE chdr-static)
-if(TARGET SDL3::SDL3-shared)
+if(TARGET SDL3::SDL3-shared AND PS2X_ENABLE_SDL_INPUT)
     target_link_libraries(ps2_runtime PRIVATE SDL3::SDL3-shared)
     target_compile_definitions(ps2_runtime PRIVATE PS2X_HAS_SDL3=1)
 endif()

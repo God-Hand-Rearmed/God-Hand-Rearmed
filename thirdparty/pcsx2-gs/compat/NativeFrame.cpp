@@ -497,21 +497,97 @@ namespace pcsx2gs::frame
 						const u8 n = per[cls & 3];
 						++g_ourDraw;
 						++g_n.ourDraws;
-						for (u32 i = 0; i + n <= ni; i += n)
-						{
+						const auto push = [&](const Vertex* pv) {
 							Prim pr;
 							pr.cls = cls, pr.n = n, pr.draw = g_ourDraw, pr.st = st, pr.frame = g_frame;
+							for (u32 k = 0; k < n; k++)
+							{
+								pr.v[k] = pv[k];
+								pr.v[k].pad[0] = 0;
+							}
+							g_ours.push_back(pr);
+							++g_n.ourPrims;
+						};
+						if (ni == 0)
+						{
+							// step 3: the GS's kicks (gs_frame_list.h kKick*), into primitives as its VertexKick makes them
+							Vertex q[3] = {};
+							u32 queued = 0;
+							for (u32 i = 0; i < nv; i++)
+							{
+								const u8 flags = v[i].pad[0];
+								const u32 type = (flags >> 2) & 7u;
+								static constexpr u32 need[8] = {1, 2, 2, 3, 3, 3, 2, 0};
+								const u32 k = need[type];
+								if (i == 0 || (flags & 2u))
+									queued = 0;
+								if (k == 0)
+									continue;
+								Vertex pv[3];
+								bool made = false;
+								if (type == 0 || type == 1 || type == 3 || type == 6)
+								{
+									q[queued++] = v[i];
+									if (queued == k)
+									{
+										std::memcpy(pv, q, k * sizeof(Vertex));
+										queued = 0;
+										made = true;
+									}
+								}
+								else if (type == 2 || type == 4)
+								{
+									if (queued == k)
+									{
+										q[0] = q[1], q[1] = q[2];
+										--queued;
+									}
+									q[queued++] = v[i];
+									if (queued == k)
+									{
+										std::memcpy(pv, q, k * sizeof(Vertex));
+										if (k == 2)
+										{
+											q[0] = q[1];
+											queued = 1;
+										}
+										made = true;
+									}
+								}
+								else
+								{
+									if (queued == 3)
+									{
+										q[1] = q[2];
+										queued = 2;
+									}
+									q[queued++] = v[i];
+									if (queued == 3)
+									{
+										pv[0] = q[0], pv[1] = q[1], pv[2] = q[2];
+										made = true;
+									}
+								}
+								if (!made || (flags & 1u))
+									continue;
+								if (type == 6 && !((st.prim >> 8) & 1u)) // PCSX2 gives a sprite's first vertex the second's Q
+									pv[0].q = pv[1].q;
+								push(pv);
+							}
+						}
+						for (u32 i = 0; i + n <= ni; i += n)
+						{
+							Vertex pv[3] = {};
 							for (u32 k = 0; k < n; k++)
 							{
 								u32 index;
 								std::memcpy(&index, ip + 4u * (i + k), 4);
 								if (index < nv)
-									std::memcpy(&pr.v[k], &v[index], sizeof(Vertex));
+									std::memcpy(&pv[k], &v[index], sizeof(Vertex));
 								else
 									++g_n.malformed;
 							}
-							g_ours.push_back(pr);
-							++g_n.ourPrims;
+							push(pv);
 						}
 						p = ip + static_cast<size_t>(ni) * 4u;
 						break;

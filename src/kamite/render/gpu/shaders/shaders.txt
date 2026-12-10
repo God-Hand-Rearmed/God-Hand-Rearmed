@@ -1,0 +1,34 @@
+# The new renderer's shaders, compiled while the game builds (tools/gpu_shaderc: the shaderc the GS uses, its options), into
+# gpu_shaders.h. A line: name, stage (vert / frag), source, the macros it is compiled with.
+draw_vert vert draw.glsl VERTEX_SHADER
+draw_frag frag draw.glsl FRAGMENT_SHADER
+draw_frag_depth frag draw.glsl FRAGMENT_SHADER WRITE_DEPTH
+screen_vert vert screen.glsl VERTEX_SHADER
+screen_fan_vert vert screen.glsl FAN_VERTEX_SHADER
+screen_square_vert vert screen.glsl SQUARE_VERTEX_SHADER
+screen_zoom_vert vert screen.glsl ZOOM_VERTEX_SHADER
+screen_picture_fan_vert vert screen.glsl PICTURE_FAN_VERTEX_SHADER
+screen_fill_vert vert screen.glsl VERTEX_SHADER FILL
+screen_SCR_DEPTH_SMALL frag screen.glsl FRAGMENT_SHADER_STAGE SCR_DEPTH_SMALL
+screen_SCR_DEPTH_BLUR frag screen.glsl FRAGMENT_SHADER_STAGE SCR_DEPTH_BLUR
+screen_SCR_DEPTH_OVER frag screen.glsl FRAGMENT_SHADER_STAGE SCR_DEPTH_OVER
+screen_SCR_FOCUS_OVER frag screen.glsl FRAGMENT_SHADER_STAGE SCR_FOCUS_OVER
+screen_SCR_LAST frag screen.glsl FRAGMENT_SHADER_STAGE SCR_LAST
+screen_SCR_TONE frag screen.glsl FRAGMENT_SHADER_STAGE SCR_TONE
+screen_SCR_GLOW_PICK frag screen.glsl FRAGMENT_SHADER_STAGE SCR_GLOW_PICK
+screen_SCR_GLOW_BLUR frag screen.glsl FRAGMENT_SHADER_STAGE SCR_GLOW_BLUR
+screen_SCR_GLOW_ADD frag screen.glsl FRAGMENT_SHADER_STAGE SCR_GLOW_ADD
+screen_SCR_HAZE_PUFF frag screen.glsl FRAGMENT_SHADER_STAGE SCR_HAZE_PUFF
+screen_SCR_HAZE frag screen.glsl FRAGMENT_SHADER_STAGE SCR_HAZE
+screen_SCR_ZOOM_SMALL frag screen.glsl FRAGMENT_SHADER_STAGE SCR_ZOOM_SMALL
+screen_SCR_ZOOM frag screen.glsl FRAGMENT_SHADER_STAGE SCR_ZOOM
+screen_SCR_ZOOM_ADD frag screen.glsl FRAGMENT_SHADER_STAGE SCR_ZOOM_ADD
+screen_SCR_SHOW frag screen.glsl FRAGMENT_SHADER_STAGE SCR_SHOW
+screen_SCR_FAN frag screen.glsl FRAGMENT_SHADER_STAGE SCR_FAN
+screen_SCR_FAN_ADD frag screen.glsl FRAGMENT_SHADER_STAGE SCR_FAN_ADD
+screen_SCR_FILL frag screen.glsl FRAGMENT_SHADER_STAGE SCR_FILL
+screen_SCR_FILL_ADD frag screen.glsl FRAGMENT_SHADER_STAGE SCR_FILL_ADD
+screen_SCR_MOVIE frag screen.glsl FRAGMENT_SHADER_STAGE SCR_MOVIE
+convert_vert vert convert.glsl VERTEX_SHADER
+convert_rta_decorrection frag convert.glsl FRAGMENT_SHADER RTA_DECORRECTION
+convert_merge frag convert.glsl FRAGMENT_SHADER MERGE

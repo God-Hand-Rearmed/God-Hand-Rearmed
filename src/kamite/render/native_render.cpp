@@ -4,6 +4,9 @@
 #include "kamite/native/hud_draws.h"
 #include "kamite/native/screen_draws.h"
 
+#if KAMITE_HAS_GPU
+#include "kamite/render/gpu/gpu.h"
+#endif
 #include "runtime/gs/gs_frame_list.h"
 #include "runtime/gs/gs_pcsx2_backend.h"
 #include "runtime/ps2_vu1_hooks.h"
@@ -105,6 +108,11 @@ namespace kamite::render::native_render
                 GSPcsx2Backend::SetOption("frame_check", frameOn ? "1" : "0");
                 ps2x::gs::frame::enable(frameOn);
                 std::fprintf(stderr, "[native] frame list: %s\n", frameOn ? "built + checked" : "off");
+#if KAMITE_HAS_GPU
+                // The swap's step 3 (claude/swap-plan.md "Step 3 part 2"): the new renderer draws the frame list beside the GS on
+                // SDL_GPU, its every picture hashed as the GS's (render.txt "gpu"; <case>.<rate>.gpupic.bin); KAMITE_GPU_CHECK=1
+                kamite::gpu::Begin(g_reportBase);
+#endif
                 // The swap's step 1 (the tech deck's claude/swap-plan.md "Step 1 built"): the live native draws' textures
                 // from the port's own cache (render.txt "own textures", timed here only); KAMITE_NATIVE_TEXTURES=0 off, 1 the
                 // check against the GS cache's answers, 2 live (the default wherever live draws are, play too: begin())
@@ -228,6 +236,9 @@ namespace kamite::render::native_render
             std::fprintf(file, "evidence PNGs: %u (%s.render.<k>.gs / native / diff.png)\n", pngs, g_reportBase.c_str());
         std::fprintf(file, "picture digest: %u frames (%s.pic.bin)\n", gsPcsx2NativePictures(g_reportBase.c_str()),
                      g_reportBase.c_str());
+#if KAMITE_HAS_GPU
+        kamite::gpu::End(file);
+#endif
         std::fclose(file);
     }
 #endif

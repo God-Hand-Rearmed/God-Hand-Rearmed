@@ -21,8 +21,10 @@ namespace ps2x::gs::frame
     // A record: its kind (one byte), then its body.
     enum Kind : uint8_t
     {
-        K_DRAW = 1,  // State, u8 primitive class (0 point, 1 line, 2 triangle, 3 sprite), u8 pad[3], u32 vertices,
-                     // u32 indices, Vertex[vertices], u32 index[indices] (n per primitive by class: 1, 2, 3, 2)
+        K_DRAW = 1,  // State, u8 primitive class (0 point, 1 line, 2 triangle, 3 sprite), u8 programs (bit 1 << the native
+                     // program of each record in it, bit 0: a packet's vertices), u8 pad[2], u32 kicks, u32 0 (step 2's index
+                     // count, none since step 3), Vertex[kicks]: every vertex the GS's queue took, in order, its pad[0] the
+                     // kKick* flags (the primitives follow from them as the GS's VertexKick makes them)
         K_TRANSFER,  // u64 BITBLTBUF, TRXPOS, TRXREG, u8 TRXDIR (0 upload, 1 download, 2 local copy, 3 off)
         K_PALETTE,   // u64 TEX0 (or TEX2 merged into the context's TEX0) whose CLD loads the palette, u8 context
         K_SCREEN,    // u32 bytes, the screen op's data whole (runtime/ps2_native_screen.h: NativeScreenOp; a movie part: its head and columns)
@@ -58,6 +60,9 @@ namespace ps2x::gs::frame
         uint8_t pad[3];
     };
     static_assert(sizeof(Vertex) == 32, "Vertex layout");
+    // A kick's flags (Vertex::pad[0]): the vertex makes no primitive (XYZ3 / XYZF3, ADC); a PRIM write came before it (the
+    // GS's queue starts again: GSState::ApplyPRIM); the primitive type it was kicked under (PRIM's bits 0-2).
+    constexpr uint8_t kKickAdc = 1u, kKickRestart = 2u, kKickTypeShift = 2u;
 
     // Switched on by the dev replays' report (src/kamite/render/native_render.cpp); off: every call returns at once.
     void enable(bool on);
@@ -110,4 +115,13 @@ namespace ps2x::gs::frame
         "dither", "FBA", "COLCLAMP off", "blend other", "texture format", "palette format", "TFX DECAL / HIGHLIGHT", "TCC 0",
         "region clamp / repeat", "mipmaps", "SCANMSK"};
     Stats stats();
+
+    // The swap's step 3: the list's bytes as they leave (whole records in order, any split between calls), for the new
+    // renderer beside the GS (src/kamite/render/gpu). Called with the builder's lock held: copy and return.
+    using Tap = void (*)(const uint8_t *bytes, size_t size);
+    void setTap(Tap tap);
+    // ... and the GS's settings as the port gives them (the open's options, scale, SetOption): key, value
+    using OptionTap = void (*)(const char *key, const char *value);
+    void setOptionTap(OptionTap tap);
+    void option(const char *key, const char *value);
 }

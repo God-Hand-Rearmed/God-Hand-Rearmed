@@ -32,6 +32,7 @@ namespace ps2x::gs::frame
         enum Ended : uint8_t { E_STATE, E_TRANSFER, E_PALETTE, E_SCREEN, E_VSYNC, E_RESET, E_READ };
 
         std::atomic<bool> g_on{false};
+        std::atomic<Tap> g_tap{nullptr};
 
         uint32_t primClass(uint64_t prim)
         {
@@ -86,13 +87,16 @@ namespace ps2x::gs::frame
             // the GS's vertex queue (PCSX2's VertexKick: restarted by every PRIM write)
             Vertex queue[3] = {};
             uint32_t queued = 0;
+            bool restart = true;    // a PRIM write since the last kick: the GS's queue starts again there (step 3)
+            uint8_t program = 0;    // the native program whose record is being read (0: a packet's vertices)
             bool inRecord = false;
-            // the open draw
+            // the open draw: its kicks (step 3: every vertex the GS's queue takes, Vertex::pad[0] = kKick* flags)
             bool open = false;
             State state{};
             uint32_t cls = 0;
+            uint8_t programs = 0;   // bit 1 << program of the records in it (bit 0: a packet's vertices)
+            uint64_t prims = 0;
             std::vector<Vertex> vertices;
-            std::vector<uint32_t> indices;
             Span tex{}, target{}, depth{};
             bool usesTex = false, usesTarget = false, usesDepth = false, paletted = false;
             // the GS's palette (GSClut: a load happens only when it would change what the palette holds)
@@ -256,26 +260,28 @@ namespace ps2x::gs::frame
                 if (!open)
                     return;
                 open = false;
+                if (prims == 0u) // kicks that made no primitive: the GS draws nothing (step 3)
+                {
+                    vertices.clear();
+                    return;
+                }
                 ++stats.draws;
                 ++stats.endedBy[why & 7u];
-                {
-                    static constexpr uint32_t per[4] = {1, 2, 3, 2};
-                    census(state, cls, indices.size() / per[cls & 3u]);
-                }
+                census(state, cls, prims);
                 put<uint8_t>(K_DRAW);
                 put(state);
                 put<uint8_t>(static_cast<uint8_t>(cls));
-                const uint8_t pad[3] = {};
+                put<uint8_t>(programs);
+                const uint8_t pad[2] = {};
                 for (uint8_t b : pad)
                     put(b);
                 put<uint32_t>(static_cast<uint32_t>(vertices.size()));
-                put<uint32_t>(static_cast<uint32_t>(indices.size()));
+                put<uint32_t>(0u); // step 2's index list: none since step 3 (the kicks say it)
                 const size_t at = out.size();
-                out.resize(at + vertices.size() * sizeof(Vertex) + indices.size() * 4u);
+                out.resize(at + vertices.size() * sizeof(Vertex));
                 std::memcpy(out.data() + at, vertices.data(), vertices.size() * sizeof(Vertex));
-                std::memcpy(out.data() + at + vertices.size() * sizeof(Vertex), indices.data(), indices.size() * 4u);
                 vertices.clear();
-                indices.clear();
+                prims = 0;
             }
 
             void openDraw(const State &s)
@@ -283,6 +289,8 @@ namespace ps2x::gs::frame
                 open = true;
                 state = s;
                 cls = primClass(s.prim);
+                programs = 0;
+                prims = 0;
                 usesTex = (s.prim >> 4) & 1u;
                 const uint64_t t0 = s.tex0;
                 const uint32_t psm = static_cast<uint32_t>((t0 >> 20) & 0x3Fu);
@@ -331,22 +339,14 @@ namespace ps2x::gs::frame
 
             void primitive(const Vertex *v, uint32_t n)
             {
-                const State s = current();
-                if (!open || !s.sameDraw(state))
-                {
-                    close(E_STATE);
-                    openDraw(s);
-                }
-                for (uint32_t i = 0; i < n; ++i)
-                {
-                    indices.push_back(static_cast<uint32_t>(vertices.size()));
-                    vertices.push_back(v[i]);
-                }
+                (void)v, (void)n;
+                ++prims;
                 ++stats.primitives;
                 ++(fromRecord ? stats.fromRecords : stats.fromPackets);
             }
 
-            // PCSX2's VertexKick: the queue, then a primitive unless the vertex is ADC's
+            // PCSX2's VertexKick: the queue, then a primitive unless the vertex is ADC's. The draw takes every kick (step 3):
+            // the GS's queue holds them all, its culled triangles' and ADC's too, and Precise Depth reads them.
             void kick(const Vertex &v, bool adc)
             {
                 const uint64_t type = prim & 7u;
@@ -354,6 +354,21 @@ namespace ps2x::gs::frame
                 if (n == 0u)
                     return;
                 ++stats.vertices;
+                {
+                    const State s = current();
+                    if (!open || !s.sameDraw(state))
+                    {
+                        // a draw that never made a primitive leaves nothing (its kicks would only start the GS's next queue,
+                        // and every native packet restarts it)
+                        close(E_STATE);
+                        openDraw(s);
+                    }
+                    Vertex k = v;
+                    k.pad[0] = static_cast<uint8_t>((adc ? kKickAdc : 0u) | (restart ? kKickRestart : 0u) | (type << kKickTypeShift));
+                    restart = false;
+                    vertices.push_back(k);
+                    programs |= static_cast<uint8_t>(1u << (program & 7u));
+                }
                 Vertex p[3];
                 switch (type)
                 {
@@ -421,6 +436,7 @@ namespace ps2x::gs::frame
                 else
                     prim = (prim & ~7ull) | (value & 7u);
                 queued = 0;
+                restart = true;
             }
 
             static uint32_t paletteSize(uint32_t psm) { return (psm & 7u) == 3u ? 256u : (psm & 7u) >= 4u ? 16u : 0u; }
@@ -635,6 +651,7 @@ namespace ps2x::gs::frame
             return;
         Timer t;
         g.fromRecord = true;
+        g.program = static_cast<uint8_t>(draw.program & 7u);
         // the record's packet: its tag (Q = 1, PRE's PRIM), then PACKED ST, RGBAQ, XYZF2 per vertex
         g.mq = 0x3F800000u;
         if (draw.hasPrim)
@@ -654,6 +671,7 @@ namespace ps2x::gs::frame
             g.kick(g.vertex(r.x, r.y, r.z & 0xFFFFFFu), r.adc != 0u);
         }
         g.fromRecord = false;
+        g.program = 0;
     }
 
     void recordPacket(bool inside) { g.inRecord = inside && on(); }
@@ -711,6 +729,7 @@ namespace ps2x::gs::frame
         g.prim = 0;
         g.ac = true;
         g.queued = 0;
+        g.restart = true;
         g.cbp[0] = g.cbp[1] = 0u; // GSClut::Reset
         g.clutTex0 = g.clutTexclut = 0u;
         g.nextCbp = 0u;
@@ -762,6 +781,8 @@ namespace ps2x::gs::frame
         std::memcpy(out.data() + 16, &kMagic, 8);
         std::memcpy(out.data() + 24, &size, 8);
         std::memcpy(out.data() + 32, g.out.data(), bytes);
+        if (const Tap tap = g_tap.load(std::memory_order_acquire))
+            tap(g.out.data(), bytes);
         g.out.erase(g.out.begin(), g.out.begin() + static_cast<std::ptrdiff_t>(bytes));
         g.stats.bytes += bytes;
         ++g.stats.chunks;
@@ -769,4 +790,17 @@ namespace ps2x::gs::frame
     }
 
     Stats stats() { return g.stats; }
+
+    void setTap(Tap tap) { g_tap.store(tap, std::memory_order_release); }
+
+    namespace
+    {
+        std::atomic<OptionTap> g_optionTap{nullptr};
+    }
+    void setOptionTap(OptionTap tap) { g_optionTap.store(tap, std::memory_order_release); }
+    void option(const char *key, const char *value)
+    {
+        if (const OptionTap tap = g_optionTap.load(std::memory_order_acquire); tap && key && value)
+            tap(key, value);
+    }
 }
