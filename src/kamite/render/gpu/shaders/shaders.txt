@@ -31,4 +31,5 @@ screen_SCR_FILL_ADD frag screen.glsl FRAGMENT_SHADER_STAGE SCR_FILL_ADD
 screen_SCR_MOVIE frag screen.glsl FRAGMENT_SHADER_STAGE SCR_MOVIE
 convert_vert vert convert.glsl VERTEX_SHADER
 convert_rta_decorrection frag convert.glsl FRAGMENT_SHADER RTA_DECORRECTION
+convert_rta_correction frag convert.glsl FRAGMENT_SHADER RTA_CORRECTION
 convert_merge frag convert.glsl FRAGMENT_SHADER MERGE

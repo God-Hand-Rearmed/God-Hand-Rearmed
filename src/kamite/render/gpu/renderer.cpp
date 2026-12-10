@@ -158,7 +158,7 @@ namespace kamite::gpu
 		{
 			u64 records = 0, draws = 0, drawn = 0, passes = 0, segments = 0, under_parts = 0, screens[16] = {}, screens_skipped[16] = {};
 			u64 vsyncs = 0, pictures = 0, no_picture = 0, transfers = 0, images = 0, palettes = 0, resets = 0, memories = 0;
-			u64 textures_made = 0, texture_bytes = 0, unsupported_textures = 0, merge_other = 0, pipelines_late = 0, unscales = 0, from_memory = 0, fallbacks = 0;
+			u64 textures_made = 0, texture_bytes = 0, unsupported_textures = 0, merge_other = 0, pipelines_late = 0, unscales = 0, corrections = 0, from_memory = 0, fallbacks = 0;
 			double ms_start = 0.0;
 			u64 ns_work = 0;
 		};
@@ -201,6 +201,7 @@ namespace kamite::gpu
 			std::vector<SDL_GPUGraphicsPipeline*> m_drawPipes;
 			SDL_GPUGraphicsPipeline* m_scrPipes[P_COUNT] = {};
 			SDL_GPUGraphicsPipeline* m_rtaDecorrection = nullptr;
+			SDL_GPUGraphicsPipeline* m_rtaCorrection = nullptr; // Target::Update's RTA_CORRECTION (a target loaded from GS memory)
 			SDL_GPUGraphicsPipeline* m_merge = nullptr;
 			SDL_GPUTexture* m_rtaCopy = nullptr;
 			int m_rtaW = 0, m_rtaH = 0;
@@ -323,7 +324,7 @@ namespace kamite::gpu
 			void UploadTexels(SDL_GPUTexture* tex, int x, int y, int w, int h, const u32* texels);
 			void CopyRect(SDL_GPUTexture* from, SDL_GPUTexture* to, int x0, int y0, int x1, int y1, int dx, int dy);
 			void ClearTarget(SDL_GPUTexture* tex, bool depth, u32 colour, float z);
-			void UnscaleRTAlpha(Target& rt, const int* valid);
+			void UnscaleRTAlpha(Target& rt, const int* valid, bool correct = false);
 			void MergeOver(SDL_GPUTexture* from, const int* fb, const int* disp, bool mmod, u32 alp);
 			void VSync(const u64* regs);
 			void Collect(bool all);
@@ -617,6 +618,12 @@ namespace kamite::gpu
 				pi.target_info.num_color_targets = 1;
 				m_rtaDecorrection = SDL_CreateGPUGraphicsPipeline(m_dev, &pi);
 				SDL_ReleaseGPUShader(m_dev, cf);
+				SDL_GPUShader* rf = Shader("convert_rta_correction", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+				if (!rf)
+					return false;
+				pi.fragment_shader = rf;
+				m_rtaCorrection = SDL_CreateGPUGraphicsPipeline(m_dev, &pi);
+				SDL_ReleaseGPUShader(m_dev, rf);
 				SDL_GPUShader* mf = Shader("convert_merge", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
 				if (!mf)
 					return false;
@@ -632,12 +639,12 @@ namespace kamite::gpu
 				m_merge = SDL_CreateGPUGraphicsPipeline(m_dev, &pi);
 				SDL_ReleaseGPUShader(m_dev, mf);
 				SDL_ReleaseGPUShader(m_dev, cv);
-				if (!m_rtaDecorrection || !m_merge)
+				if (!m_rtaDecorrection || !m_rtaCorrection || !m_merge)
 				{
 					Error(std::string("convert pipeline: ") + SDL_GetError());
 					return false;
 				}
-				made += 2;
+				made += 3;
 			}
 			m_n.ms_start = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 			std::fprintf(stderr, "[gpu] %u pipelines built at start in %.0f ms\n", made, m_n.ms_start);
@@ -822,8 +829,9 @@ namespace kamite::gpu
 		}
 
 		// PCSX2's Target::UnscaleRTAlpha: the stored alpha (x 2 while rt_alpha_scale) halved back by RTA_DECORRECTION over the valid
-		// rectangle; a new texture (CreateCompatible): cleared where the valid rectangle doesn't reach, when it doesn't cover it all
-		void Renderer::UnscaleRTAlpha(Target& rt, const int* valid)
+		// rectangle; a new texture (CreateCompatible): cleared where the valid rectangle doesn't reach, when it doesn't cover it all.
+		// correct: the other way, RTA_CORRECTION (Target::Update's upload of a target's memory with alpha max <= 128)
+		void Renderer::UnscaleRTAlpha(Target& rt, const int* valid, bool correct)
 		{
 			Flush();
 			const float scale = m_set.scale;
@@ -857,13 +865,13 @@ namespace kamite::gpu
 				SDL_SetGPUViewport(rp, &vp);
 				const SDL_Rect sc = {r[0], r[1], r[2] - r[0], r[3] - r[1]};
 				SDL_SetGPUScissor(rp, &sc);
-				SDL_BindGPUGraphicsPipeline(rp, m_rtaDecorrection);
+				SDL_BindGPUGraphicsPipeline(rp, correct ? m_rtaCorrection : m_rtaDecorrection);
 				const SDL_GPUTextureSamplerBinding sb = {m_rtaCopy, m_point};
 				SDL_BindGPUFragmentSamplers(rp, 0, &sb, 1);
 				SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
 			}
 			SDL_EndGPURenderPass(rp);
-			++m_n.unscales;
+			++(correct ? m_n.corrections : m_n.unscales);
 		}
 
 		// ---- textures ----
@@ -1942,16 +1950,28 @@ namespace kamite::gpu
 				Target* t = FindTarget(d.fbp << 5, false);
 				if (!t)
 				{
-					// LookupDisplayTarget makes one from GS memory
+					// LookupDisplayTarget makes one from GS memory, then Target::Update loads it (its one dirty rectangle = the valid
+					// one): the alpha range read from the data; alpha max <= 128: uploaded through RTA_CORRECTION, rt_alpha_scale on
 					const int w = static_cast<int>(d.fbw) * 64, h = d.fb[3];
 					Target& made = TargetAt(d.fbp << 5, false, w, h);
 					TargetBook& b = m_planner.Book(d.fbp << 5, false);
 					b.exists = true, b.uw = w, b.uh = h;
+					b.valid[0] = 0, b.valid[1] = 0, b.valid[2] = w, b.valid[3] = h;
 					std::vector<u32> px(static_cast<size_t>(w) * static_cast<size_t>(h));
+					int amin = 255, amax = 0;
 					for (u32 y = 0; y < static_cast<u32>(h); y++)
 						for (u32 x = 0; x < static_cast<u32>(w); x++)
-							px[y * static_cast<u32>(w) + x] = m_mem.Texel(kamite::tex::PSM_CT32, d.fbp << 5, d.fbw, x, y);
+						{
+							const u32 v = m_mem.Texel(kamite::tex::PSM_CT32, d.fbp << 5, d.fbw, x, y);
+							px[y * static_cast<u32>(w) + x] = v;
+							amin = std::min(amin, static_cast<int>(v >> 24)), amax = std::max(amax, static_cast<int>(v >> 24));
+						}
 					UploadTexels(made.tex, 0, 0, w, h, px.data());
+					b.alpha_min = amin, b.alpha_max = amax;
+					b.alpha_range = b.alpha_range || amin != amax;
+					b.rt_alpha_scale = amax <= 128;
+					if (b.rt_alpha_scale)
+						UnscaleRTAlpha(made, b.valid, true);
 					t = &made;
 					++m_n.from_memory;
 				}
@@ -2343,7 +2363,7 @@ namespace kamite::gpu
 			{
 				std::fprintf(report, "gpu (step 3): %s; %llu records, %llu draws (drawn %llu, %llu passes, %llu segments, B_OVER / B_BACK parts %llu), "
 									 "vsyncs %llu (pictures %llu, none %llu, both circuits %llu, frame buffers read from memory %llu); screen ops' own packets %llu; textures: names reused %llu / hashed %llu, cache hits %llu, made %llu (%.1f MB uploaded), aged out %llu, held %zu, not supported %llu; "
-									 "pipelines built at start in %.0f ms, after it %llu; unscales %llu; transfers %llu, images %llu, palettes %llu, "
+									 "pipelines built at start in %.0f ms, after it %llu; unscales %llu, corrections %llu; transfers %llu, images %llu, palettes %llu, "
 									 "memory loads %llu, resets %llu; %.2f ms a frame on its thread\n",
 					m_firstError.empty() ? "ok" : m_firstError.c_str(), static_cast<unsigned long long>(m_n.records),
 					static_cast<unsigned long long>(m_n.draws), static_cast<unsigned long long>(m_n.drawn),
@@ -2356,7 +2376,7 @@ namespace kamite::gpu
 					static_cast<unsigned long long>(m_n.textures_made), static_cast<double>(m_n.texture_bytes) / 1048576.0,
 					static_cast<unsigned long long>(m_texturesAged), m_textures.size(), static_cast<unsigned long long>(m_n.unsupported_textures),
 					m_n.ms_start,
-					static_cast<unsigned long long>(m_n.pipelines_late), static_cast<unsigned long long>(m_n.unscales),
+					static_cast<unsigned long long>(m_n.pipelines_late), static_cast<unsigned long long>(m_n.unscales), static_cast<unsigned long long>(m_n.corrections),
 					static_cast<unsigned long long>(m_n.transfers), static_cast<unsigned long long>(m_n.images),
 					static_cast<unsigned long long>(m_n.palettes), static_cast<unsigned long long>(m_n.memories),
 					static_cast<unsigned long long>(m_n.resets),

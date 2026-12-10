@@ -1,5 +1,5 @@
 // PCSX2's convert.glsl passes the new renderer needs, the same arithmetic (thirdparty/pcsx2-gs/resources/shaders/vulkan/convert.glsl):
-// ps_rta_decorrection (Target::UnscaleRTAlpha); merge.glsl's circuit 1 (GSDeviceVK::DoMerge). A triangle over the viewport; the source read at the pixel drawn (StretchRect
+// ps_rta_decorrection (Target::UnscaleRTAlpha), ps_rta_correction (Target::Update); merge.glsl's circuit 1 (GSDeviceVK::DoMerge). A triangle over the viewport; the source read at the pixel drawn (StretchRect
 // with a nearest sampler, 1:1).
 
 #if defined(VERTEX_SHADER)
@@ -38,6 +38,8 @@ void main()
 	vec4 value = texelFetch(Source, ivec2(gl_FragCoord.xy), 0);
 #if defined(RTA_DECORRECTION)
 	OUTPUT = vec4(value.rgb, value.a * (128.25f / 255.0f));
+#elif defined(RTA_CORRECTION)
+	OUTPUT = vec4(value.rgb, value.a / (128.25f / 255.0f));
 #endif
 #endif
 }
