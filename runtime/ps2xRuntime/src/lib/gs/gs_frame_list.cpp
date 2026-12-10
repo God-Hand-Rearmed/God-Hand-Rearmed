@@ -136,15 +136,13 @@ namespace ps2x::gs::frame
                 }
                 if ((prim >> 5) & 1u) // FGE
                     s.fogcol = r[R_FOGCOL];
-                const uint64_t ate = test & 1u, atst = (test >> 1) & 7u, afail = (test >> 12) & 3u, date = (test >> 14) & 1u;
-                if (atst != 0u || !ate || (afail & 1u) || date)
-                {
-                    s.frame = ctxReg(R_FRAME_1);
-                    s.colclamp = r[R_COLCLAMP];
-                    s.fba = ctxReg(R_FBA_1);
-                }
-                if (atst != 0u || !ate || afail == 2u)
-                    s.zbuf = ctxReg(R_ZBUF_1);
+                // FRAME / COLCLAMP / FBA and ZBUF as the context holds them, also where the frame or the depth isn't written:
+                // the GS draws with its context (m_prev_env), and a no-colour draw's depth target takes FRAME's FBW (step 3);
+                // sameDraw ignores a change of them where the GS's TestDrawChanged does
+                s.frame = ctxReg(R_FRAME_1);
+                s.colclamp = r[R_COLCLAMP];
+                s.fba = ctxReg(R_FBA_1);
+                s.zbuf = ctxReg(R_ZBUF_1);
                 if ((prim >> 4) & 1u) // TME
                 {
                     s.tex0 = ctxReg(R_TEX0_1) & kTex0NoCld;
@@ -331,9 +329,9 @@ namespace ps2x::gs::frame
                     if (targets.size() < 32u)
                         targets.push_back({reg, sp});
                 };
-                if (s.frame)
+                if (s.frameWritten())
                     remember(f & 0x3F3F01FFull, target);
-                if (s.zbuf)
+                if (s.zbufUsed())
                     remember((z & 0x0F0001FFull) | (1ull << 63), depth);
             }
 
@@ -580,11 +578,28 @@ namespace ps2x::gs::frame
     }
 
     bool State::operator==(const State &o) const { return std::memcmp(this, &o, sizeof(State)) == 0; }
+    // GSState::TestDrawChanged: FRAME / COLCLAMP / FBA split a draw only when its frame may be written, ZBUF only when its
+    // depth may be (the draw's TEST: a change of TEST itself always splits)
+    bool State::frameWritten() const
+    {
+        const uint64_t ate = test & 1u, atst = (test >> 1) & 7u, afail = (test >> 12) & 3u, date = (test >> 14) & 1u;
+        return atst != 0u || !ate || (afail & 1u) || date;
+    }
+    bool State::zbufUsed() const
+    {
+        const uint64_t ate = test & 1u, atst = (test >> 1) & 7u, afail = (test >> 12) & 3u;
+        return atst != 0u || !ate || afail == 2u;
+    }
     bool State::sameDraw(const State &o) const
     {
         if (primClass(prim) != primClass(o.prim) || ((prim ^ o.prim) & ~7ull))
             return false;
-        return std::memcmp(&frame, &o.frame, sizeof(State) - sizeof(uint64_t)) == 0;
+        State a = *this, b = o;
+        if (!frameWritten())
+            a.frame = b.frame = a.colclamp = b.colclamp = a.fba = b.fba = 0u;
+        if (!zbufUsed())
+            a.zbuf = b.zbuf = 0u;
+        return std::memcmp(&a.frame, &b.frame, sizeof(State) - sizeof(uint64_t)) == 0;
     }
 
     void enable(bool on)

@@ -956,12 +956,7 @@ namespace kamite::gpu
 		plan = Plan{};
 		const Prim prim{st.prim};
 		const Frame frame{st.frame};
-		// the list leaves ZBUF zero where the GS's own rule says a change of it doesn't split a draw (an alpha test that never
-		// passes, its failures not to depth): the GS draws with the register as it is, here the last one a draw carried
-		// (unverified against the GS: the depth target is one and the same in this game)
-		if (st.zbuf != 0)
-			m_lastZbuf = st.zbuf;
-		const Zbuf zbuf{st.zbuf != 0 ? st.zbuf : m_lastZbuf};
+		const Zbuf zbuf{st.zbuf}; // the context's, also where depth isn't written (the list carries it: the frame check's)
 		const Test test{st.test};
 		const Alpha alpha{st.alpha};
 		const Tex0 tex0{st.tex0};

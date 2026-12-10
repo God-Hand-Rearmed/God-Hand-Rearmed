@@ -44,6 +44,8 @@ namespace ps2x::gs::frame
         uint64_t texa, fogcol, pabe, dthe, dimx, colclamp, scanmsk;
         bool operator==(const State &o) const;
         bool sameDraw(const State &o) const; // the same GPU state: PRIM's type may differ within its class
+        bool frameWritten() const;           // GSState::TestDrawChanged's rules: FRAME matters
+        bool zbufUsed() const;               // ZBUF matters
     };
     static_assert(sizeof(State) == 20 * 8, "State layout");
 

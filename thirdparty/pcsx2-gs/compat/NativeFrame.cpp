@@ -747,15 +747,11 @@ namespace pcsx2gs::frame
 		}
 		if ((prim >> 5) & 1u)
 			st.fogcol = env.FOGCOL.U64;
-		const GIFRegTEST& t = ctx.TEST;
-		if (t.ATST != 0 || !t.ATE || (t.AFAIL & 1) || t.DATE)
-		{
-			st.frame = ctx.FRAME.U64;
-			st.colclamp = env.COLCLAMP.U64;
-			st.fba = ctx.FBA.U64;
-		}
-		if (t.ATST != 0 || !t.ATE || t.AFAIL == 2)
-			st.zbuf = ctx.ZBUF.U64;
+		// FRAME / COLCLAMP / FBA and ZBUF always (the list carries them as the context holds them: step 3)
+		st.frame = ctx.FRAME.U64;
+		st.colclamp = env.COLCLAMP.U64;
+		st.fba = ctx.FBA.U64;
+		st.zbuf = ctx.ZBUF.U64;
 		if ((prim >> 4) & 1u)
 		{
 			st.tex0 = ctx.TEX0.U64;
