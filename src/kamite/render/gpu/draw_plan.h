@@ -94,6 +94,7 @@ namespace kamite::gpu
 		u32 ztst = ZTST_ALWAYS;
 		bool keep_alpha = false;
 		bool no_rt = false;
+		bool no_ds = false; // GSRendererHW::Draw's no-depth-target path: no depth target, test or write (the renderer binds a scratch depth)
 		Pass pass[2];
 		u32 npass = 0;
 		// the texture (tme) and its sampler (PCSX2's GSHWDrawConfig::SamplerSelector bits)

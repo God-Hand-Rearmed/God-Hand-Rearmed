@@ -62,11 +62,15 @@ namespace kamite::gpu
 			u8 write_depth = 0; // the shader writes depth (zfloor / zclamp)
 			u8 colour = CM_RGBA;
 			u8 blend = FB_OFF;
-			u8 ztst = ZTST_ALWAYS; // ALWAYS, GEQUAL, GREATER
+			u8 ztst = ZTST_ALWAYS; // ALWAYS, GEQUAL, GREATER; kZtstNoDepth: no depth target (a no-depth-target draw)
 			u8 zwe = 0;
 			u32 Index() const { return (((write_depth * CM_COUNT + colour) * FB_COUNT + blend) * 4u + ztst) * 2u + zwe; }
 		};
 		constexpr u32 kDrawKeys = 2u * CM_COUNT * FB_COUNT * 4u * 2u;
+		// The key's ztst slot 0 (NEVER: such a draw never reaches the renderer) is the pipeline with no depth target, as PCSX2 draws
+		// GSRendererHW::Draw's no-depth-target path (m_conf.ds null: a render pass without a depth attachment; llvmpipe rasterizes
+		// such a pass another way: vkrepro nods=1, swap-plan.md "Step 3 part 2: the fourth chat")
+		constexpr u8 kZtstNoDepth = 0;
 
 		// the screen effects' passes (compat/NativeScreen.cpp Pass, same order)
 		enum ScrPass : u32
@@ -145,6 +149,7 @@ namespace kamite::gpu
 			int scissor[4];
 			int vp_w = 0, vp_h = 0;
 			bool under = false;
+			bool alt = false; // dev: KAMITE_GPU_ALT
 		};
 
 		// What the replay's report reads
@@ -179,7 +184,18 @@ namespace kamite::gpu
 			SDL_GPUCommandBuffer* m_cmd = nullptr;
 			SDL_GPUShader* m_drawVS = nullptr;
 			SDL_GPUShader* m_drawFS[2] = {};
-			bool MakeDrawPipeline(const DrawKey& k);
+			bool MakeDrawPipeline(const DrawKey& k, SDL_GPUShader* vs = nullptr, SDL_GPUShader* fs = nullptr, SDL_GPUGraphicsPipeline** out = nullptr);
+			// dev probe (strip-list.md; swap-plan.md "Step 3 part 2: the fourth chat"): KAMITE_GPU_ALT=<frame>,<draw>,<dir> draws that
+			// traced draw (KAMITE_GPU_PIXEL's numbering) with <dir>/vs.spv + pass<N>.spv (the GS's own cached tfx shader, remapped
+			// to SDL_GPU's sets: kit gsplay/tfx_find.py, spv_remap.py), its uniforms <dir>/cb.bin; alpha stored as the shader's o_col0.a
+			int m_altFrame = -1, m_altDraw = -1;
+			std::string m_altDir;
+			SDL_GPUShader* m_altVS = nullptr;
+			SDL_GPUShader* m_altFS[2] = {};
+			SDL_GPUGraphicsPipeline* m_altPipe[2] = {};
+			std::vector<unsigned char> m_altCb, m_altVcb; // vcb.bin present: vs.spv is the GS's own tfx VS (its cb0, GSVertex's 7 attributes, an unflipped viewport)
+			SDL_GPUShader* FileShader(const std::string& path, SDL_GPUShaderStage stage, u32 samplers, u32 uniforms);
+			u32 ReadPixel(SDL_GPUTexture* t); // dev: KAMITE_GPU_ALT=...,tri: the traced pixel of a target (colour or depth), 4 bytes
 			std::vector<SDL_GPUGraphicsPipeline*> m_drawPipes;
 			SDL_GPUGraphicsPipeline* m_scrPipes[P_COUNT] = {};
 			SDL_GPUGraphicsPipeline* m_rtaDecorrection = nullptr;
@@ -287,11 +303,11 @@ namespace kamite::gpu
 			Target& TargetAt(u32 tbp0, bool depth, int uw, int uh);
 			Target* FindTarget(u32 tbp0, bool depth);
 			void Cmd();
-			void Submit(bool wait);
+			void Submit(bool wait, bool flush = true);
 			void Flush();
 			void Upload(SDL_GPUCopyPass* cp);
 			void Draw(const Plan& plan);
-			void DrawParts(const Plan& plan, Target& rt, Target& ds, CachedTexture* tex);
+			void DrawParts(const Plan& plan, Target& rt, Target* ds, CachedTexture* tex);
 			void Screen(const u8* data, u32 bytes);
 			bool BetweenFrames(const NativeScreenOp& op);
 			void OwnPacket(const NativeScreenOp& op);
@@ -347,7 +363,7 @@ namespace kamite::gpu
 		}
 
 		// A draw pipeline of the closed key (swap-plan.md "Step 3 grilled" Q10)
-		bool Renderer::MakeDrawPipeline(const DrawKey& k)
+		bool Renderer::MakeDrawPipeline(const DrawKey& k, SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUGraphicsPipeline** out)
 		{
 			// the vertex: PCSX2's GSVertex (draw_plan.h Vtx)
 			SDL_GPUVertexBufferDescription vb = {};
@@ -362,6 +378,11 @@ namespace kamite::gpu
 				{4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, 20},         // Z
 				{5, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, 28},  // FOG
 			};
+			const SDL_GPUVertexAttribute gsAttrs[] = {
+				{0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, 0}, {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, 8}, {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, 12},
+				{3, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2, 16}, {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UINT, 20}, {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2, 24},
+				{6, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, 28}}; // dev: KAMITE_GPU_ALT with the GS's own VS
+			const bool gsVs = out && !m_altVcb.empty();
 			const u32 wd = k.write_depth, cm = k.colour, fb = k.blend, zt = k.ztst, zwe = k.zwe;
 			SDL_GPUColorTargetDescription ctd = {};
 			ctd.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -404,13 +425,18 @@ namespace kamite::gpu
 				default:
 					break;
 			}
+			if (out) // dev (KAMITE_GPU_ALT): the shader's own o_col0.a stored, as the GS's dual-source pipeline stores it
+			{
+				bs.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+				bs.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+			}
 			SDL_GPUGraphicsPipelineCreateInfo pi = {};
-			pi.vertex_shader = m_drawVS;
-			pi.fragment_shader = m_drawFS[wd];
+			pi.vertex_shader = vs ? vs : m_drawVS;
+			pi.fragment_shader = fs ? fs : m_drawFS[wd];
 			pi.vertex_input_state.vertex_buffer_descriptions = &vb;
 			pi.vertex_input_state.num_vertex_buffers = 1;
-			pi.vertex_input_state.vertex_attributes = attrs;
-			pi.vertex_input_state.num_vertex_attributes = 6;
+			pi.vertex_input_state.vertex_attributes = gsVs ? gsAttrs : attrs;
+			pi.vertex_input_state.num_vertex_attributes = gsVs ? 7 : 6;
 			pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
 			pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
 			pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
@@ -418,23 +444,72 @@ namespace kamite::gpu
 			pi.rasterizer_state.enable_depth_clip = true; // PCSX2's pipelines: depthClampEnable off
 			pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
 			// the hybrid's SetDepthState(ztst != ALWAYS || zwe, zwe, op)
-			pi.depth_stencil_state.enable_depth_test = zt != ZTST_ALWAYS || zwe;
-			pi.depth_stencil_state.enable_depth_write = zwe != 0;
+			const bool no_depth = zt == kZtstNoDepth;
+			pi.depth_stencil_state.enable_depth_test = !no_depth && (zt != ZTST_ALWAYS || zwe);
+			pi.depth_stencil_state.enable_depth_write = !no_depth && zwe != 0;
 			pi.depth_stencil_state.compare_op = zt == ZTST_GEQUAL	? SDL_GPU_COMPAREOP_GREATER_OR_EQUAL :
 												zt == ZTST_GREATER ? SDL_GPU_COMPAREOP_GREATER :
 																	  SDL_GPU_COMPAREOP_ALWAYS;
 			pi.target_info.color_target_descriptions = &ctd;
 			pi.target_info.num_color_targets = 1;
 			pi.target_info.depth_stencil_format = m_depthFormat;
-			pi.target_info.has_depth_stencil_target = true;
+			pi.target_info.has_depth_stencil_target = !no_depth;
 			SDL_GPUGraphicsPipeline* p = SDL_CreateGPUGraphicsPipeline(m_dev, &pi);
 			if (!p)
 			{
 				Error(std::string("draw pipeline: ") + SDL_GetError());
 				return false;
 			}
-			m_drawPipes[k.Index()] = p;
+			(out ? *out : m_drawPipes[k.Index()]) = p;
 			return true;
+		}
+
+		u32 Renderer::ReadPixel(SDL_GPUTexture* t)
+		{
+			u32 v = 0;
+			Cmd();
+			SDL_GPUTransferBufferCreateInfo ti = {SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, 4, 0};
+			SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(m_dev, &ti);
+			SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(m_cmd);
+			SDL_GPUTextureRegion src = {t, 0, 0, static_cast<u32>(m_traceX), static_cast<u32>(m_traceY), 0, 1, 1, 1};
+			SDL_GPUTextureTransferInfo dst = {tb, 0, 1, 1};
+			SDL_DownloadFromGPUTexture(cp, &src, &dst);
+			SDL_EndGPUCopyPass(cp);
+			Submit(true, false);
+			std::memcpy(&v, SDL_MapGPUTransferBuffer(m_dev, tb, false), 4);
+			SDL_UnmapGPUTransferBuffer(m_dev, tb);
+			SDL_ReleaseGPUTransferBuffer(m_dev, tb);
+			return v;
+		}
+
+		SDL_GPUShader* Renderer::FileShader(const std::string& path, SDL_GPUShaderStage stage, u32 samplers, u32 uniforms)
+		{
+			std::vector<unsigned char> code;
+			if (std::FILE* f = std::fopen(path.c_str(), "rb"))
+			{
+				std::fseek(f, 0, SEEK_END);
+				code.resize(static_cast<size_t>(std::ftell(f)));
+				std::fseek(f, 0, SEEK_SET);
+				code.resize(std::fread(code.data(), 1, code.size(), f));
+				std::fclose(f);
+			}
+			if (code.empty())
+			{
+				std::fprintf(stderr, "[gpu] alt: can't read %s\n", path.c_str());
+				return nullptr;
+			}
+			SDL_GPUShaderCreateInfo ci = {};
+			ci.code_size = code.size();
+			ci.code = code.data();
+			ci.entrypoint = "main";
+			ci.format = SDL_GPU_SHADERFORMAT_SPIRV;
+			ci.stage = stage;
+			ci.num_samplers = samplers;
+			ci.num_uniform_buffers = uniforms;
+			SDL_GPUShader* s = SDL_CreateGPUShader(m_dev, &ci);
+			if (!s)
+				std::fprintf(stderr, "[gpu] alt: shader %s: %s\n", path.c_str(), SDL_GetError());
+			return s;
 		}
 
 		bool Renderer::MakePipelines()
@@ -450,10 +525,12 @@ namespace kamite::gpu
 			for (u32 wd = 0; wd < 2; wd++)
 				for (u32 cm = 0; cm < CM_COUNT; cm++)
 					for (u32 fb = 0; fb < FB_COUNT; fb++)
-						for (u32 zt = ZTST_ALWAYS; zt <= ZTST_GREATER; zt++)
+						for (u32 zt = kZtstNoDepth; zt <= ZTST_GREATER; zt++)
 							for (u32 zwe = 0; zwe < 2; zwe++)
 							{
 								if (cm == CM_MASK0 && fb != FB_OFF)
+									continue;
+								if (zt == kZtstNoDepth && (wd || zwe)) // no depth target: neither tested nor written
 									continue;
 								DrawKey k;
 								k.write_depth = static_cast<u8>(wd), k.colour = static_cast<u8>(cm), k.blend = static_cast<u8>(fb);
@@ -631,9 +708,10 @@ namespace kamite::gpu
 				m_cmd = SDL_AcquireGPUCommandBuffer(m_dev);
 		}
 
-		void Renderer::Submit(bool wait)
+		void Renderer::Submit(bool wait, bool flush)
 		{
-			Flush();
+			if (flush)
+				Flush();
 			if (!m_cmd)
 				return;
 			if (wait)
@@ -914,6 +992,8 @@ namespace kamite::gpu
 				k.blend = FB_OFF;
 			k.ztst = static_cast<u8>(plan.ztst);
 			k.zwe = pass.zwe ? 1 : 0;
+			if (plan.no_ds)
+				k.ztst = kZtstNoDepth, k.zwe = 0, k.write_depth = 0;
 			return k;
 		}
 
@@ -938,8 +1018,9 @@ namespace kamite::gpu
 		{
 			++m_n.drawn;
 			const TargetBook& rtb = m_planner.Book(plan.rt.tbp0, false);
-			const TargetBook& dsb = m_planner.Book(plan.ds.tbp0, true);
-			Target& ds = TargetAt(plan.ds.tbp0, true, dsb.uw, dsb.uh);
+			// no_ds (the planner: GSRendererHW::Draw's no-depth-target path): no depth target at all, as PCSX2 draws it
+			const TargetBook& dsb = plan.no_ds ? rtb : m_planner.Book(plan.ds.tbp0, true);
+			Target* ds = plan.no_ds ? nullptr : &TargetAt(plan.ds.tbp0, true, dsb.uw, dsb.uh);
 			// no colour target: the picture's attached with nothing written (the hybrid keeps its pass's colour target)
 			Target& rt = plan.no_rt ? TargetAt(0x70u * 32u, false, dsb.uw, dsb.uh) : TargetAt(plan.rt.tbp0, false, rtb.uw, rtb.uh);
 			CachedTexture* tex = plan.textured ? m_lastTex : nullptr;
@@ -950,9 +1031,9 @@ namespace kamite::gpu
 				DrawParts(plan, rt, ds, tex);
 				return;
 			}
-			if (m_segRt != &rt || m_segDs != &ds)
+			if (m_segRt != &rt || m_segDs != ds)
 				Flush();
-			m_segRt = &rt, m_segDs = &ds;
+			m_segRt = &rt, m_segDs = ds;
 			if (tex && tex->tex == nullptr)
 				m_uploads.push_back(tex);
 			QueuedDraw q;
@@ -973,6 +1054,7 @@ namespace kamite::gpu
 			m_idx.insert(m_idx.end(), plan.idx.begin(), plan.idx.end());
 			std::memcpy(q.scissor, plan.scissor, sizeof(q.scissor));
 			q.vp_w = plan.rt_w, q.vp_h = plan.rt_h;
+			q.alt = Traced() && static_cast<int>(m_frame) == m_altFrame && static_cast<int>(m_traceDraw) + 1 == m_altDraw; // dev: KAMITE_GPU_ALT
 			m_draws.push_back(q);
 		}
 
@@ -1016,7 +1098,7 @@ namespace kamite::gpu
 			return end;
 		}
 
-		void Renderer::DrawParts(const Plan& plan, Target& rt, Target& ds, CachedTexture* tex)
+		void Renderer::DrawParts(const Plan& plan, Target& rt, Target* ds, CachedTexture* tex)
 		{
 			Flush();
 			static int under_w = 0, under_h = 0;
@@ -1049,7 +1131,7 @@ namespace kamite::gpu
 					continue;
 				CopyRect(rt.tex, m_under, r0, r1, r2, r3, r0, r1);
 				++m_n.under_parts;
-				m_segRt = &rt, m_segDs = &ds;
+				m_segRt = &rt, m_segDs = ds;
 				if (tex && tex->tex == nullptr)
 					m_uploads.push_back(tex);
 				QueuedDraw q;
@@ -1154,31 +1236,91 @@ namespace kamite::gpu
 			ci.load_op = SDL_GPU_LOADOP_LOAD;
 			ci.store_op = SDL_GPU_STOREOP_STORE;
 			SDL_GPUDepthStencilTargetInfo di = {};
-			di.texture = m_segDs->tex;
+			di.texture = m_segDs ? m_segDs->tex : nullptr;
 			di.load_op = SDL_GPU_LOADOP_LOAD;
 			di.store_op = SDL_GPU_STOREOP_STORE;
 			di.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
 			di.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-			SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(m_cmd, &ci, 1, &di);
-			SDL_GPUBufferBinding vb = {m_vbuf, 0};
-			SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
-			SDL_GPUBufferBinding ib = {m_ibuf, 0};
-			SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 			const SDL_FColor constants = {0.0f, 0.0f, 0.0f, 128.0f / 255.0f};
-			SDL_SetGPUBlendConstants(rp, constants);
-			for (const QueuedDraw& q : m_draws)
+			const auto begin = [&]()
+			{
+				SDL_GPURenderPass* r = SDL_BeginGPURenderPass(m_cmd, &ci, 1, m_segDs ? &di : nullptr);
+				SDL_GPUBufferBinding vb = {m_vbuf, 0};
+				SDL_BindGPUVertexBuffers(r, 0, &vb, 1);
+				SDL_GPUBufferBinding ib = {m_ibuf, 0};
+				SDL_BindGPUIndexBuffer(r, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+				SDL_SetGPUBlendConstants(r, constants);
+				return r;
+			};
+			SDL_GPURenderPass* rp = begin();
+			const auto drawState = [&](SDL_GPURenderPass* r, const QueuedDraw& q)
 			{
 				const SDL_GPUViewport vp = {0.0f, 0.0f, static_cast<float>(q.vp_w), static_cast<float>(q.vp_h), 0.0f, 1.0f};
-				SDL_SetGPUViewport(rp, &vp);
+				SDL_SetGPUViewport(r, &vp);
 				const SDL_Rect sc = {q.scissor[0], q.scissor[1], std::max(0, q.scissor[2] - q.scissor[0]), std::max(0, q.scissor[3] - q.scissor[1])};
-				SDL_SetGPUScissor(rp, &sc);
+				SDL_SetGPUScissor(r, &sc);
 				const SDL_GPUTextureSamplerBinding sb[2] = {{q.tex ? q.tex->tex : m_null, q.tex ? Sampler(q.sampler) : m_point},
 					{q.under ? m_under : m_null, m_point}};
-				SDL_BindGPUFragmentSamplers(rp, 0, sb, 2);
+				SDL_BindGPUFragmentSamplers(r, 0, sb, 2);
 				SDL_PushGPUVertexUniformData(m_cmd, 0, &q.vs, sizeof(q.vs));
+			};
+			for (const QueuedDraw& q : m_draws)
+			{
+				drawState(rp, q);
+				if (q.alt && m_altDir == "tri") // dev: KAMITE_GPU_ALT=<frame>,<draw>,tri: triangle by triangle, the pixel logged
+				{
+					SDL_EndGPURenderPass(rp);
+					Submit(true, false);
+					u32 last[2] = {ReadPixel(m_segRt->tex), (m_segDs ? ReadPixel(m_segDs->tex) : 0u)};
+					for (u32 i = 0; i < q.npass; i++)
+						for (u32 t = 0; t * 3u < q.nindices; t++)
+						{
+							Cmd();
+							rp = begin();
+							drawState(rp, q);
+							SDL_BindGPUGraphicsPipeline(rp, m_drawPipes[q.key[i].Index()]);
+							SDL_PushGPUFragmentUniformData(m_cmd, 0, &q.ps[i], sizeof(q.ps[i]));
+							SDL_DrawGPUIndexedPrimitives(rp, 3, 1, q.first_index + 3u * t, static_cast<Sint32>(q.first_vertex), 0);
+							SDL_EndGPURenderPass(rp);
+							Submit(true, false);
+							const u32 now[2] = {ReadPixel(m_segRt->tex), (m_segDs ? ReadPixel(m_segDs->tex) : 0u)};
+							if (now[0] != last[0] || now[1] != last[1])
+								std::fprintf(stderr, "[gpu] tri: frame %u pass %u triangle %u -> picture %08x depth %08x (was %08x %08x)\n", m_frame, i, t,
+									now[0], now[1], last[0], last[1]);
+							last[0] = now[0], last[1] = now[1];
+						}
+					Cmd();
+					rp = begin();
+					++m_n.passes;
+					continue;
+				}
 				for (u32 i = 0; i < q.npass; i++)
 				{
 					SDL_GPUGraphicsPipeline* p = m_drawPipes[q.key[i].Index()];
+					if (q.alt && i < 2) // dev: KAMITE_GPU_ALT
+					{
+						if (!m_altVS)
+							m_altVS = FileShader(m_altDir + "/vs.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+						if (!m_altFS[i])
+							m_altFS[i] = FileShader(m_altDir + "/pass" + std::to_string(i) + ".spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);
+						if (!m_altPipe[i] && m_altVS && m_altFS[i])
+							MakeDrawPipeline(q.key[i], m_altVS, m_altFS[i], &m_altPipe[i]);
+						if (m_altPipe[i] && !m_altCb.empty())
+						{
+							SDL_BindGPUGraphicsPipeline(rp, m_altPipe[i]);
+							SDL_PushGPUFragmentUniformData(m_cmd, 0, m_altCb.data(), static_cast<u32>(m_altCb.size()));
+							if (!m_altVcb.empty()) // the GS's VS: its own cb0, and SDL's viewport flip undone (a negative height)
+							{
+								SDL_PushGPUVertexUniformData(m_cmd, 0, m_altVcb.data(), static_cast<u32>(m_altVcb.size()));
+								const SDL_GPUViewport vp = {0.0f, static_cast<float>(q.vp_h), static_cast<float>(q.vp_w), -static_cast<float>(q.vp_h), 0.0f, 1.0f};
+								SDL_SetGPUViewport(rp, &vp);
+							}
+							SDL_DrawGPUIndexedPrimitives(rp, q.nindices, 1, q.first_index, static_cast<Sint32>(q.first_vertex), 0);
+							std::fprintf(stderr, "[gpu] alt: frame %u pass %u drawn with %s\n", m_frame, i, m_altDir.c_str());
+							continue;
+						}
+						std::fprintf(stderr, "[gpu] alt: frame %u pass %u not ready, drawn as usual\n", m_frame, i);
+					}
 					if (!p)
 					{
 						++m_n.pipelines_late;
@@ -1990,8 +2132,22 @@ namespace kamite::gpu
 						else
 						{
 							if (Traced())
-								std::fprintf(stderr, "[gpu] frame %u: a draw not drawn: %s (frame %llx zbuf %llx)\n", m_frame, kGapNames[gap],
-									static_cast<unsigned long long>(st.frame), static_cast<unsigned long long>(st.zbuf));
+							{
+								// the kicks' pixel bounds (XY less XYOFFSET, in pixels): where to put a pixel trace
+								int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
+								for (const Vertex& k : m_kicks)
+								{
+									const int x = (static_cast<int>(k.x) - static_cast<int>(st.xyoffset & 0xFFFFu)) >> 4;
+									const int y = (static_cast<int>(k.y) - static_cast<int>((st.xyoffset >> 32) & 0xFFFFu)) >> 4;
+									x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+								}
+								std::fprintf(stderr, "[gpu] frame %u: a draw not drawn: %s (frame %llx zbuf %llx; pixels %d,%d-%d,%d)\n", m_frame, kGapNames[gap],
+									static_cast<unsigned long long>(st.frame), static_cast<unsigned long long>(st.zbuf), x0, y0, x1, y1);
+								if (gap == G_TFX || gap == G_ALPHA_OVER)
+									for (const Vertex& k : m_kicks)
+										std::fprintf(stderr, "[gpu]   kick %.4f,%.4f rgba %08x flags %02x\n", (static_cast<int>(k.x) - static_cast<int>(st.xyoffset & 0xFFFFu)) / 16.0,
+											(static_cast<int>(k.y) - static_cast<int>((st.xyoffset >> 32) & 0xFFFFu)) / 16.0, k.rgba, k.pad[0]);
+							}
 							if (gap != G_NOTHING && m_gapSeen[gap].size() < 3)
 								m_gapSeen[gap].push_back({m_frame, programs, st});
 						}
@@ -2087,6 +2243,26 @@ namespace kamite::gpu
 			if (const char* px = std::getenv("KAMITE_GPU_PIXEL"))
 				if (std::sscanf(px, "%d,%d,%d,%d", &m_traceFrame, &m_traceX, &m_traceY, &m_traceLastFrame) < 4)
 					m_traceLastFrame = m_traceFrame;
+			if (const char* alt = std::getenv("KAMITE_GPU_ALT")) // dev probe: <frame>,<draw>,<dir>
+			{
+				char dir[512] = {};
+				if (std::sscanf(alt, "%d,%d,%511s", &m_altFrame, &m_altDraw, dir) == 3)
+				{
+					m_altDir = dir;
+					if (std::FILE* f = std::fopen((m_altDir + "/cb.bin").c_str(), "rb"))
+					{
+						m_altCb.resize(512);
+						m_altCb.resize(std::fread(m_altCb.data(), 1, m_altCb.size(), f));
+						std::fclose(f);
+					}
+					if (std::FILE* f = std::fopen((m_altDir + "/vcb.bin").c_str(), "rb"))
+					{
+						m_altVcb.resize(64);
+						m_altVcb.resize(std::fread(m_altVcb.data(), 1, m_altVcb.size(), f));
+						std::fclose(f);
+					}
+				}
+			}
 			if (const char* d = std::getenv("KAMITE_GPU_DUMP"))
 			{
 				// "100,200-210": those frames as <base>.gpupic.<frame>.pam

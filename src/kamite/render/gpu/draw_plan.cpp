@@ -1058,8 +1058,6 @@ namespace kamite::gpu
 									 !(no_rt && (!d.cc.TEST.ATE() || d.cc.TEST.ATST() <= ATST_ALWAYS));
 		const bool full_cover = mr[0] == 0 && mr[1] == 0 && TrianglesAreQuads(q.buf, q.idx);
 		bool have_src = process_texture;
-		if (no_ds)
-			return gap(G_TARGET); // Draw's no-depth-target path: the hybrid hands it to the GS (none in the cases)
 		int ate2_amin = 0, ate2_amax = 255;
 		bool ate2_valid = false;
 		if (have_src)
@@ -1119,15 +1117,16 @@ namespace kamite::gpu
 					return gap(G_NOTHING);
 			}
 		}
-		if (no_ds)
-			return gap(G_TARGET);
 
 		// ---- the targets (three fixed ones: the picture, the depth, the shown picture) ----
-		TargetBook& ds = Book(zbuf.Block(), true);
-		if (Psm(zbuf.PSM()).fmt != 2)
+		// no_ds (GSRendererHW::Draw): no depth target is looked up or made; EmulateZbuffer: ZTST_ALWAYS, no write, no floor / clamp;
+		// ApplyPreciseDepth: off (m_conf.ds null)
+		TargetBook no_ds_book{};
+		TargetBook& ds = no_ds ? no_ds_book : Book(zbuf.Block(), true);
+		if (!no_ds && Psm(zbuf.PSM()).fmt != 2)
 			return gap(G_DEPTH);
 		const int tw_unscaled = static_cast<int>(std::max<u32>(frame.FBW(), 1u) * 64u);
-		if (!ds.exists)
+		if (!no_ds && !ds.exists)
 		{
 			ds.exists = true;
 			ds.uw = tw_unscaled, ds.uh = 448;
@@ -1337,7 +1336,8 @@ namespace kamite::gpu
 		// after the draw: the last draw
 		if (!no_rt)
 			rt.last_draw = m_sn;
-		ds.last_draw = m_sn;
+		if (!no_ds)
+			ds.last_draw = m_sn;
 
 		// ---- the native draw (compat/NativeRenderVK.cpp Draw, live) ----
 		const bool no_tex = !have_src;
@@ -1348,7 +1348,7 @@ namespace kamite::gpu
 		const bool keep_alpha = !no_rt && frame.FBMSK() == 0xFF000000u;
 		if (!no_rt && (frame.PSM() != 0 || (frame.FBMSK() != 0 && !keep_alpha)))
 			return gap(G_FRAME);
-		if (Psm(zbuf.PSM()).fmt != 2 || !test.ZTE() || test.ZTST() == ZTST_NEVER)
+		if (!no_ds && (Psm(zbuf.PSM()).fmt != 2 || !test.ZTE() || test.ZTST() == ZTST_NEVER))
 			return gap(G_DEPTH);
 		if (!no_tex && ((tex0.TFX() != TFX_MODULATE && tex0.TFX() != TFX_HIGHLIGHT2) || !tex0.TCC()))
 			return gap(G_TFX);
@@ -1408,8 +1408,8 @@ namespace kamite::gpu
 			return gap(G_NOTHING);
 		if (fm_all)
 			return gap(G_ALPHA_TEST);
-		const bool depth_write = !(ate && test.ATST() == ATST_NEVER && test.AFAIL() != AFAIL_ZB_ONLY) && !zmask && test.ZTE();
-		const bool depth_read = test.ZTE() && (test.ZTST() == ZTST_GEQUAL || test.ZTST() == ZTST_GREATER);
+		const bool depth_write = !no_ds && !(ate && test.ATST() == ATST_NEVER && test.AFAIL() != AFAIL_ZB_ONLY) && !zmask && test.ZTE();
+		const bool depth_read = !no_ds && test.ZTE() && (test.ZTST() == ZTST_GEQUAL || test.ZTST() == ZTST_GREATER);
 
 		// the draw's vertex trace for the plan (min / max over the indexed vertices; CorrectDepthTrace over the buffer)
 		bool eq_z = true, eq_rgba = true;
@@ -1622,7 +1622,8 @@ namespace kamite::gpu
 		plan.af = sw_aniso > 1 ? std::min<u32>(sw_aniso, 31) : 0;
 		plan.lod = automatic_lod;
 		plan.tfx = no_tex ? 4 : tex0.TFX() == TFX_HIGHLIGHT2 ? 3 : 0;
-		plan.ztst = test.ZTST();
+		plan.ztst = no_ds ? ZTST_ALWAYS : test.ZTST();
+		plan.no_ds = no_ds;
 		plan.keep_alpha = keep_alpha;
 		plan.no_rt = no_rt;
 		plan.textured = !no_tex;
