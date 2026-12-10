@@ -109,7 +109,8 @@ namespace kamite::gpu
 			float vertex_scale[2], vertex_offset[2];
 			u32 max_depth;
 			float depth_scale;
-			u32 persp_color, pad;
+			u32 persp_color;
+			u32 flip_y; // 1: the clip-space y negated once more (SDL_GPU's y-up clip space); 0: Vulkan, drawn with an unflipped viewport
 		};
 		struct DrawPS
 		{
@@ -193,6 +194,7 @@ namespace kamite::gpu
 			SDL_GPUShader* m_altVS = nullptr;
 			SDL_GPUShader* m_altFS[2] = {};
 			SDL_GPUGraphicsPipeline* m_altPipe[2] = {};
+			u32 m_flipY = 1; // DrawVS::flip_y: 0 on Vulkan (an unflipped viewport), 1 elsewhere
 			std::vector<unsigned char> m_altCb, m_altVcb; // vcb.bin present: vs.spv is the GS's own tfx VS (its cb0, GSVertex's 7 attributes, an unflipped viewport)
 			SDL_GPUShader* FileShader(const std::string& path, SDL_GPUShaderStage stage, u32 samplers, u32 uniforms);
 			u32 ReadPixel(SDL_GPUTexture* t); // dev: KAMITE_GPU_ALT=...,tri: the traced pixel of a target (colour or depth), 4 bytes
@@ -1044,7 +1046,7 @@ namespace kamite::gpu
 				q.ps[i] = PsFor(plan, plan.pass[i]);
 			}
 			q.vs = {{plan.vertex_scale[0], plan.vertex_scale[1]}, {plan.vertex_offset[0], plan.vertex_offset[1]}, plan.max_depth, plan.depth_scale,
-				plan.persp ? 1u : 0u, 0u};
+				plan.persp ? 1u : 0u, m_flipY};
 			q.tex = tex;
 			q.sampler = plan.sampler;
 			q.first_vertex = static_cast<u32>(m_verts.size());
@@ -1142,7 +1144,7 @@ namespace kamite::gpu
 					q.ps[i] = PsFor(plan, plan.pass[i]);
 				}
 				q.vs = {{plan.vertex_scale[0], plan.vertex_scale[1]}, {plan.vertex_offset[0], plan.vertex_offset[1]}, plan.max_depth,
-					plan.depth_scale, plan.persp ? 1u : 0u, 0u};
+					plan.depth_scale, plan.persp ? 1u : 0u, m_flipY};
 				q.tex = tex;
 				q.sampler = plan.sampler;
 				q.first_vertex = static_cast<u32>(m_verts.size());
@@ -1255,7 +1257,10 @@ namespace kamite::gpu
 			SDL_GPURenderPass* rp = begin();
 			const auto drawState = [&](SDL_GPURenderPass* r, const QueuedDraw& q)
 			{
-				const SDL_GPUViewport vp = {0.0f, 0.0f, static_cast<float>(q.vp_w), static_cast<float>(q.vp_h), 0.0f, 1.0f};
+				// Vulkan: a negative height undoes SDL_GPU's viewport flip, so the draw reaches the rasterizer exactly as PCSX2's
+				// (llvmpipe sets some edges up another way under a flipped viewport: vkrepro, swap-plan.md "the fourth chat")
+				const SDL_GPUViewport vp = m_flipY ? SDL_GPUViewport{0.0f, 0.0f, static_cast<float>(q.vp_w), static_cast<float>(q.vp_h), 0.0f, 1.0f} :
+													  SDL_GPUViewport{0.0f, static_cast<float>(q.vp_h), static_cast<float>(q.vp_w), -static_cast<float>(q.vp_h), 0.0f, 1.0f};
 				SDL_SetGPUViewport(r, &vp);
 				const SDL_Rect sc = {q.scissor[0], q.scissor[1], std::max(0, q.scissor[2] - q.scissor[0]), std::max(0, q.scissor[3] - q.scissor[1])};
 				SDL_SetGPUScissor(r, &sc);
@@ -2323,6 +2328,7 @@ namespace kamite::gpu
 			if (!MakePipelines())
 				return false;
 			std::fprintf(stderr, "[gpu] the new renderer beside the GS: SDL_GPU on %s\n", SDL_GetGPUDeviceDriver(m_dev));
+			m_flipY = std::strcmp(SDL_GetGPUDeviceDriver(m_dev), "vulkan") == 0 ? 0u : 1u;
 			return true;
 		}
 

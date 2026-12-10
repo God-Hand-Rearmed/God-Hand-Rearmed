@@ -17,7 +17,7 @@ layout(set = 1, binding = 0, std140) uniform DrawVS
 	uint MaxDepth;
 	float DepthScale;
 	uint PerspColor; // colour x Q for Perspective Shading
-	uint pad_vs;
+	uint FlipY;      // 1: negate y once more (SDL_GPU's clip space is y up); 0: Vulkan, drawn with an unflipped viewport (renderer.cpp)
 };
 
 layout(location = 0) in vec2 a_st;
@@ -38,7 +38,8 @@ void main()
 	gl_Position.xy = gl_Position.xy * vec2(VertexScale.x, -VertexScale.y) - vec2(VertexOffset.x, -VertexOffset.y);
 	gl_Position.z *= exp2(-32.0f) * DepthScale;
 	gl_Position.y = -gl_Position.y;
-	gl_Position.y = -gl_Position.y; // SDL_GPU: clip space y up on every backend (its Vulkan viewport is flipped)
+	if (FlipY != 0u)
+		gl_Position.y = -gl_Position.y; // SDL_GPU: clip space y up on every backend (its Vulkan viewport is flipped, undone on Vulkan)
 
 	v_t.xy = a_st;
 	v_t.w = a_q;
