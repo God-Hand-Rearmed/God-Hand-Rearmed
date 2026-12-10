@@ -38,7 +38,7 @@ namespace kamite::audio::cri_native
 
         // ---- cri_adxi.irx (module-relative) ----
         constexpr uint32_t kImageSize = 0x162D0u; // .text .. the end of .bss
-        constexpr uint32_t kRcvPass = 0x6398u, kMixer = 0x50ECu, kMainTick = 0x11B4u, kPsmoutPeriod = 0x55F8u;
+        constexpr uint32_t kRcvPass = 0x6398u, kMixer = 0x50ECu, kMainTick = 0x11B4u, kPsmoutPeriod = 0x55F8u, kRpcServer = 0x0720u;
         constexpr uint32_t kSlots = L::kSlot.offset, kSlotSize = L::kSlot.stride, kSlotCount = L::kSlot.count; // PSMSLT
         constexpr uint32_t kPsmNest = L::kPsmLockNest, kPsmResult = L::kPsmLockResult, kPsmSaved = L::kPsmLockSaved; // f_3188 / f_31D4
         constexpr uint32_t kSjNest = L::kSjLockNest, kSjResult = L::kSjLockResult, kSjSaved = L::kSjLockSaved;       // f_69A8 / f_69F4
@@ -914,6 +914,7 @@ namespace kamite::audio::cri_native
 #include "kamite/audio/cri_psm.inc"
 #include "kamite/audio/cri_tick.inc"
 #include "kamite/audio/cri_psmout.inc"
+#include "kamite/audio/cri_rpc.inc"
 
             Mem &m;
             uint32_t m_base;
@@ -948,6 +949,7 @@ namespace kamite::audio::cri_native
             kSiteMixer,
             kSiteTick,
             kSitePsmout,
+            kSiteRpc,
         };
 
         struct DmaCopy // one SIF DMA transfer: where from, where to, its bytes
@@ -968,16 +970,20 @@ namespace kamite::audio::cri_native
             std::vector<uint32_t> dmaIds; // ... and where their ids are kept
             uint64_t psmoutCalls = 0u;    // the main tick: the PSMOUT side's calls at the entry (see compare)
             uint64_t tickCalls = 0u;      // the PSMOUT period: the main tick's calls at the entry (see compare)
+            uint64_t rpcCalls = 0u;       // the main tick / PSMOUT period: the RPC server's calls at the entry
+            uint32_t buffer = 0u;         // the RPC server: its argument buffer (the reply)
         };
 
         std::string g_output, g_header;
         std::mutex g_mutex; // the stats: written on the IOP thread, read at exit
-        std::array<Site, 4> g_sites{{{"cri_rcv_pass", kRcvPass, Mode::Off, {}, {}, 0, 0, {}},
+        std::array<Site, 5> g_sites{{{"cri_rcv_pass", kRcvPass, Mode::Off, {}, {}, 0, 0, {}},
                                      {"cri_mixer", kMixer, Mode::Off, {}, {}, 0, 0, {}},
                                      {"cri_main_tick", kMainTick, Mode::Off, {}, {}, 0, 0, {}},
-                                     {"cri_psmout_period", kPsmoutPeriod, Mode::Off, {}, {}, 0, 0, {}}}};
+                                     {"cri_psmout_period", kPsmoutPeriod, Mode::Off, {}, {}, 0, 0, {}},
+                                     {"cri_rpc_server", kRpcServer, Mode::Off, {}, {}, 0, 0, {}}}};
         Journal g_journal;
-        std::array<Pending, 4> g_pending;
+        std::array<Pending, 5> g_pending;
+        uint64_t g_rpcPassed = 0u; // RPC server calls left to the module's code (0x40C..0x40F: kernel / libsd)
         // the PSMOUT side's calls (the period's, or the callback's natives when the period runs interpreted)
         uint64_t psmoutSideCalls()
         {
@@ -1058,10 +1064,14 @@ namespace kamite::audio::cri_native
             std::fprintf(f, "# IOP natives (cri_adxi.irx, native audio steps 1a / 1b): addresses are module offsets; compared over "
                             "what the native wrote and the module image, less the %u bytes below the entry sp, the ADMA "
                             "interrupt's flags (+0x%X, 8 bytes) and the RPC server's buffer (+0x%X, 0x%X bytes: the EE's "
-                            "sync RPCs), and for the main tick every SIF DMA reply (bytes and id); skipped = a state load "
-                            "between the entry and the return, or the PSMOUT side ran inside the main tick or the main tick "
-                            "inside the PSMOUT period\n",
+                            "sync RPCs; the RPC server's own compare keeps it: its reply), and for the main tick every SIF DMA "
+                            "reply (bytes and id); skipped = a state load between the entry and the return, or the PSMOUT "
+                            "side ran inside the main tick or the main tick inside the PSMOUT period, or either inside the "
+                            "RPC server or it inside them\n",
                          kStackWindow, kIsrFlags, kRpcBuffer, kRpcBufferSize);
+            if (g_sites[kSiteRpc].mode == Mode::Shadow)
+                std::fprintf(f, "# cri_rpc_server left %llu calls to the module's own handlers (0x40C..0x40F: kernel / libsd)\n",
+                             static_cast<unsigned long long>(g_rpcPassed));
             for (const Site &site : g_sites)
                 for (const auto &[reason, count] : site.reasons)
                     std::fprintf(f, "# %s declined %llu x: %s\n", site.name, static_cast<unsigned long long>(count), reason.c_str());
@@ -1082,6 +1092,25 @@ namespace kamite::audio::cri_native
         {
             Site &site = g_sites[which];
             std::lock_guard<std::mutex> guard(g_mutex);
+            if (which == kSiteRpc) // a handler the natives leave to the module: its code runs, not counted
+            {
+                g_journal.attach(call.ram, call.ramSize);
+                Mem mem(call.ram, call.ramSize, g_journal);
+                Cri cri(mem, call.moduleBase, call.interruptControl);
+                bool native = false;
+                try
+                {
+                    native = cri.rpcNative(call.gpr[4]);
+                }
+                catch (const Decline &)
+                {
+                }
+                if (!native)
+                {
+                    ++g_rpcPassed;
+                    return NativeResult::RunOriginal;
+                }
+            }
             ++site.stats.calls;
             g_journal.attach(call.ram, call.ramSize);
             Pending &pending = g_pending[which];
@@ -1114,8 +1143,10 @@ namespace kamite::audio::cri_native
                     cri.mixer(call.gpr[4]);
                 else if (which == kSiteTick)
                     cri.mainTick();
-                else
+                else if (which == kSitePsmout)
                     cri.psmoutPeriod(call.gpr[4]);
+                else
+                    pending.buffer = cri.rpcServer(call.gpr[4], call.gpr[5]);
                 if (cri.interruptControl() != call.interruptControl)
                     decline("locks left unbalanced", cri.interruptControl());
             }
@@ -1147,8 +1178,11 @@ namespace kamite::audio::cri_native
                     g_observing = true;
                     pending.psmoutCalls = psmoutSideCalls();
                 }
-                if (which == kSitePsmout)
+                if (which == kSitePsmout || which == kSiteRpc)
                     pending.tickCalls = g_sites[kSiteTick].stats.calls;
+                if (which == kSiteRpc)
+                    pending.psmoutCalls = psmoutSideCalls();
+                pending.rpcCalls = g_sites[kSiteRpc].stats.calls;
                 // keep what the native wrote, put the entry state back: the module's code runs on it, then compare
                 const auto &pages = g_journal.pages();
                 pending.pages = pages;
@@ -1176,6 +1210,8 @@ namespace kamite::audio::cri_native
             }
             call.gpr[2] = 0u; // $v0: no caller reads it (f_2030 calls f_2028 next; f_06F4's caller waits for the vblank;
                               // the PSMOUT thread's loop waits on its semaphore)
+            if (which == kSiteRpc)
+                call.gpr[2] = pending.buffer; // the RPC server's result: where the reply is (its argument buffer)
             return NativeResult::Done;
         }
 
@@ -1232,6 +1268,17 @@ namespace kamite::audio::cri_native
                 ++site.stats.skipped;
                 return;
             }
+            // the RPC server: the main thread or the PSMOUT side ran while its interpreted handler did (its call thread can
+            // be preempted outside the handler's locks); and any site with an RPC native inside it: the same
+            if ((which == kSiteRpc && (g_sites[kSiteTick].stats.calls != pending.tickCalls || psmoutSideCalls() != pending.psmoutCalls)) ||
+                (which != kSiteRpc && g_sites[kSiteRpc].stats.calls != pending.rpcCalls))
+            {
+                --site.stats.checked;
+                ++site.stats.skipped;
+                if (which == kSiteTick)
+                    g_observed.clear();
+                return;
+            }
             const auto ignored = [&](uint32_t address)
             {
                 if (foreignDma)
@@ -1240,7 +1287,7 @@ namespace kamite::audio::cri_native
                             return true;
                 return (address < sp && sp - address <= kStackWindow) ||
                        (address >= base + kIsrFlags && address < base + kIsrFlags + 8u) ||
-                       (address >= base + kRpcBuffer && address < base + kRpcBuffer + kRpcBufferSize);
+                       (which != kSiteRpc && address >= base + kRpcBuffer && address < base + kRpcBuffer + kRpcBufferSize);
             };
             // the differing bytes, as runs of addresses
             struct Run
@@ -1330,6 +1377,8 @@ namespace kamite::audio::cri_native
         void mixerReturn(NativeCall &call) { compare(call, kSiteMixer); }
         void tickReturn(NativeCall &call) { compare(call, kSiteTick); }
         void psmoutReturn(NativeCall &call) { compare(call, kSitePsmout); }
+        NativeResult rpcEntry(NativeCall &call) { return run(call, kSiteRpc); }
+        void rpcReturn(NativeCall &call) { compare(call, kSiteRpc); }
         void dmaObserver(uint32_t source, uint32_t destination, const uint8_t *bytes, uint32_t size)
         {
             observeDma(source, destination, bytes, size);
@@ -1359,7 +1408,6 @@ namespace kamite::audio::cri_native
         const Mode audio = parseMode("KAMITE_NATIVE_AUDIO", Mode::Live, text);
         // step 1b part 1 (the main tick): KAMITE_NATIVE_AUDIO_TICK; unset = live (K's shadow run of 7d7bccd: 75,163 calls,
         // 75,163 matched, 0 declined; his Twice of 85e1e11: runs equal; his go for play, Dec 10)
-        (void)replaying;
         const Mode tick = parseMode("KAMITE_NATIVE_AUDIO_TICK", Mode::Live, tickText);
         // step 1b part 2 (the PSMOUT thread's period: the block frees, then the callback's work): KAMITE_NATIVE_AUDIO_PSMOUT;
         // unset = live (K's go, Dec 10, after his shadow run of 2838468: 123,265 calls matched, and his Twice of 4f8998f: ram
@@ -1368,9 +1416,14 @@ namespace kamite::audio::cri_native
         Mode psmout = parseMode("KAMITE_NATIVE_AUDIO_PSMOUT", Mode::Live, psmoutText);
         if (audio == Mode::Off)
             psmout = Mode::Off;
+        // step 1b part 3 (the RPC server f_0720 and its memory-only handlers): KAMITE_NATIVE_AUDIO_RPC; unset = shadow in
+        // dev replays, off in play (K's go needed for play)
+        std::string rpcText;
+        const Mode rpc = parseMode("KAMITE_NATIVE_AUDIO_RPC", replaying ? Mode::Shadow : Mode::Off, rpcText);
         g_sites[kSiteRcv].mode = g_sites[kSiteMixer].mode = audio;
         g_sites[kSiteTick].mode = tick;
         g_sites[kSitePsmout].mode = psmout;
+        g_sites[kSiteRpc].mode = rpc;
         if (!text.empty() && audio == Mode::Off)
             std::fprintf(stderr, "[native-audio] RCV pass + mixer off (KAMITE_NATIVE_AUDIO=%s)\n", text.c_str());
         if (!anyOn())
@@ -1379,13 +1432,15 @@ namespace kamite::audio::cri_native
         g_header = header ? header : "";
         g_lastWrite = std::chrono::steady_clock::now();
         ps2x::iop::NativeModule module;
-        module.name = "cri_adxi (CRI ADX 9.67): PSMOUT RCV pass + mixer, main tick, PSMOUT period";
+        module.name = "cri_adxi (CRI ADX 9.67): PSMOUT RCV pass + mixer, main tick, PSMOUT period, RPC server";
         // prologues and the digital-out message of this build (the natives' own entries left out: a marker sits there)
         module.signature = {{0x2030u, 0x27BDFFE0u}, {0x639Cu, 0xAFB20018u}, {0x50F0u, 0xAFB20018u}, {0x33B4u, 0x27BDFCC0u},
                             {0x632Cu, 0x27BDFFE8u}, {0xA1C4u, 0x27BDFFA8u}, {0xA6D4u, 0x8FA90010u}, {0xA7C4u, 0x8FAF0010u},
                             {0x8B90u, 0x8C880000u}, {0xCA40u, 0x746C754Du}, {0x0B2Cu, 0x27BDFFE8u}, {0x0E14u, 0x27BDFFE0u},
                             {0x0EA0u, 0x27BDFFD0u}, {0x9360u, 0x27BDFFD8u}, {0x940Cu, 0x27BDFFC0u}, {0x11B8u, 0xAFB20018u},
-                            {0x55FCu, 0xAFB30024u}, {0x5638u, 0x00022602u}};
+                            {0x55FCu, 0xAFB30024u}, {0x5638u, 0x00022602u}, {0x0724u, 0xAFB00010u}, {0x0728u, 0x00A08021u},
+                            {0x1240u, 0x00A08821u}, {0x25E4u, 0xAFB50024u}, {0x2814u, 0xAFB20018u}, {0x9554u, 0x00A08821u},
+                            {0x8F64u, 0x00A08021u}, {0x6C24u, 0x00001821u}};
         if (audio != Mode::Off)
         {
             const bool compared = audio == Mode::Shadow;
@@ -1401,12 +1456,15 @@ namespace kamite::audio::cri_native
         if (psmout != Mode::Off)
             module.entries.push_back({kPsmoutPeriod, &psmoutEntry, psmout == Mode::Shadow ? &psmoutReturn : nullptr,
                                       "cri PSMOUT period"});
+        if (rpc != Mode::Off)
+            module.entries.push_back({kRpcServer, &rpcEntry, rpc == Mode::Shadow ? &rpcReturn : nullptr, "cri RPC server"});
         ps2x::iop::registerNativeModule(std::move(module));
         std::fprintf(stderr, "[native-audio] CRI's RCV pass + mixer: %s (KAMITE_NATIVE_AUDIO=%s); main tick: %s "
-                             "(KAMITE_NATIVE_AUDIO_TICK=%s); PSMOUT period: %s (KAMITE_NATIVE_AUDIO_PSMOUT=%s)\n",
+                             "(KAMITE_NATIVE_AUDIO_TICK=%s); PSMOUT period: %s (KAMITE_NATIVE_AUDIO_PSMOUT=%s); RPC server: %s "
+                             "(KAMITE_NATIVE_AUDIO_RPC=%s)\n",
                      modeName(audio), text.empty() ? "unset" : text.c_str(), modeName(tick),
                      tickText.empty() ? "unset" : tickText.c_str(), modeName(psmout),
-                     psmoutText.empty() ? "unset" : psmoutText.c_str());
+                     psmoutText.empty() ? "unset" : psmoutText.c_str(), modeName(rpc), rpcText.empty() ? "unset" : rpcText.c_str());
     }
 
     void end()
@@ -1428,5 +1486,8 @@ namespace kamite::audio::cri_native
                              static_cast<unsigned long long>(s.mismatches), static_cast<unsigned long long>(s.skipped));
             std::fprintf(stderr, "\n");
         }
+        if (g_sites[kSiteRpc].mode != Mode::Off)
+            std::fprintf(stderr, "[native-audio] cri_rpc_server: %llu calls left to the module's own handlers (0x40C..0x40F)\n",
+                         static_cast<unsigned long long>(g_rpcPassed));
     }
 }

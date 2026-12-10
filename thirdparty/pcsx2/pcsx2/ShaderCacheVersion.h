@@ -3,4 +3,4 @@
 
 /// Version number for GS and other shaders. Increment whenever any of the contents of the
 /// shaders change, to invalidate the cache.
-static constexpr u32 SHADER_CACHE_VERSION = 119; // Last changed in PR 15044
+static constexpr u32 SHADER_CACHE_VERSION = 120; // pcsx2gs (Kamite): 120, provoking-first on Vulkan (every install warms afresh); upstream: 119, PR 15044

@@ -24,7 +24,11 @@ namespace kamite::audio::cri_native
     // live (1) / 0 as above; its shadow also compares every SIF DMA reply.
     // KAMITE_NATIVE_AUDIO_PSMOUT (hidden, step 1b part 2: the PSMOUT thread's period f_55F8: libsd's half, the finished
     // half's ADMA blocks DATA -> FREE, then the callback's work, the RCV pass and the core's mixer, as above): unset =
-    // live (K's go, Dec 10); shadow / live (1) / 0; off whenever KAMITE_NATIVE_AUDIO is. replaying: no longer used.
+    // live (K's go, Dec 10); shadow / live (1) / 0; off whenever KAMITE_NATIVE_AUDIO is.
+    // KAMITE_NATIVE_AUDIO_RPC (hidden, step 1b part 3: the SIF RPC server f_0720 and the handlers the game calls that stay
+    // in the module's memory: DTX open / close, SJX create / destroy / init, IOPRNA create / destroy / init, SJUNI create,
+    // ring destroy; 0x40C..0x40F (kernel / libsd) run the module's code): unset = shadow in dev replays (replaying), off
+    // in play; shadow / live (1) / 0; its shadow also compares the reply (the RPC buffer).
     void install(const char *output, const char *header, bool replaying);
 
     // At exit (native::flush): the shadow summary, and a line per native in the log.

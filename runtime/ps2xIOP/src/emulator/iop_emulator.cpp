@@ -540,6 +540,10 @@ namespace ps2x::iop::detail
                 return false;
             if (cpu.pc == kThreadReturnSentinel || cpu.pc == kCallReturnSentinel)
             {
+                // a shadowed native whose function returns to the sentinel (an RPC server function on its call thread:
+                // native audio step 1b part 3) is compared here, before the thread stops
+                if (!returnWatches.empty())
+                    checkReturnWatches(cpu);
                 cpu.stopped = true;
                 return false;
             }

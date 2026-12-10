@@ -49,12 +49,26 @@ namespace kamite::audio::cri_layout
     inline constexpr uint32_t kRcvErrorCallback = 0xDB80u, kRcvErrorArg = 0xDB84u; // RCV error callback (0: none)
     // the SIF RPC server's buffer: the EE's sync RPCs write their arguments there between IOP batches
     inline constexpr uint32_t kRpcBuffer = 0xE590u, kRpcBufferEnd = 0xEB00u;
+    // step 1b part 3 (the RPC handlers)
+    inline constexpr uint32_t kBaseRate = 0xDBF4u;        // the base sample rate (RPC 0x40C stores it; new RCVs and PSMs take it)
+    inline constexpr uint32_t kPsmErrorText = 0x112D0u;   // the last PSM error message (f_32B4: strncpy, n = 0xFF)
+    inline constexpr uint32_t kPsmErrorCallback = 0xD830u, kPsmErrorArg = 0xD834u; // PSM error callback (0: none)
+    inline constexpr uint32_t kBufferCount = 0xDC00u;     // RPC 0x40A's temporary buffers: count,
+    inline constexpr uint32_t kBufferBase = 0xDC04u;      //   base (the word before kMixByCore: core -1 reads it),
+    inline constexpr uint32_t kBufferSize = 0xDC10u;      //   size
+    inline constexpr Table kBuffers{0x12550u, 8u, 64u};   // the temporary buffers (f_678C sets them, 0x400 bytes apart)
+    inline constexpr uint32_t kSjxChannel = 0xDC30u;      // RPC 0x403 keeps DTX channel 0 here
+    inline constexpr uint32_t kRnaChannel = 0xDBF0u;      // RPC 0x40A keeps DTX channel 1 here
+    inline constexpr uint32_t kRbfVtable = 0xD8F0u, kUniVtable = 0xD930u;              // what SJRBF / SJUNI_Create put at +0
+    inline constexpr uint32_t kRbfName = 0xCB70u, kUniName = 0xCD50u;                  // ... and at +8
+    inline constexpr uint32_t kRbfErrorCallback = 0x6A60u, kUniErrorCallback = 0x7D00u; // ... and as the error callback
 
     // ---- DTX channel (0x44): a ping-pong exchange of one 0x880-byte work area each way per vblank ----
     struct Dtx
     {
         static constexpr uint32_t used = 0x00u;      // s8: 1 = open
         static constexpr uint32_t state = 0x01u;     // s8: 1 = waiting for the EE, 0 = to send
+        static constexpr uint32_t eeFlag = 0x02u;    // s8: set to 1 by the open (the EE's copy of the struct uses it)
         static constexpr uint32_t seq = 0x08u;       // the last sequence number sent or received
         static constexpr uint32_t buffer = 0x0Cu;    // IOP work area (the EE's packets land here, replies leave from here)
         static constexpr uint32_t payload = 0x10u;   // work area length - 0x40 (the callbacks' size argument)
@@ -127,7 +141,8 @@ namespace kamite::audio::cri_layout
         static constexpr uint32_t input = 0x0Cu;   // [ch] input rings
         static constexpr uint32_t output = 0x14u;  // [ch] SJRBF (the RCV's 1 KB output)
         static constexpr uint32_t mixSlot = 0x1Cu; // [ch] the mixer slot (-1 none)
-        static constexpr uint32_t buffer = 0x24u;  // [ch] buffers (2 x 2 words)
+        static constexpr uint32_t buffer = 0x24u;  // [ch] its temporary buffer's entry (kBuffers)
+        static constexpr uint32_t bufferAddress = 0x2Cu; // [ch] that buffer's address (the SJRBF's memory)
         static constexpr uint32_t rate = 0x34u;    // input sample rate
         static constexpr uint32_t volume = 0x38u;  // [ch] 0..255
         static constexpr uint32_t pan = 0x40u;     // [ch]
@@ -207,6 +222,7 @@ namespace kamite::audio::cri_layout
     {
         static constexpr uint32_t vtable = 0x00u;
         static constexpr uint32_t valid = 0x04u;
+        static constexpr uint32_t name = 0x08u;
         static constexpr uint32_t data = 0x0Cu;     // DATA bytes
         static constexpr uint32_t free = 0x10u;     // FREE bytes
         static constexpr uint32_t writePos = 0x14u; // the FREE line's position
@@ -228,12 +244,18 @@ namespace kamite::audio::cri_layout
         static constexpr uint32_t vtable = 0x00u;
         static constexpr uint32_t valid = 0x04u;    // s8
         static constexpr uint32_t merge = 0x05u;    // s8: 1 = merge contiguous chunks, split on request
+        static constexpr uint32_t name = 0x08u;
         static constexpr uint32_t pool = 0x0Cu;
         static constexpr uint32_t nodes = 0x10u;
         static constexpr uint32_t freeNodes = 0x14u;
         static constexpr uint32_t lines = 0x18u;    // [4] node lists
         static constexpr uint32_t errorCallback = 0x28u;
         static constexpr uint32_t errorArg = 0x2Cu;
+    };
+    struct Tbuf // a temporary buffer entry (kBuffers)
+    {
+        static constexpr uint32_t taken = 0x00u;
+        static constexpr uint32_t address = 0x04u;
     };
     struct UniNode
     {
