@@ -1361,9 +1361,10 @@ namespace kamite::audio::cri_native
         // 75,163 matched, 0 declined; his Twice of 85e1e11: runs equal; his go for play, Dec 10)
         const Mode tick = parseMode("KAMITE_NATIVE_AUDIO_TICK", Mode::Live, tickText);
         // step 1b part 2 (the PSMOUT thread's period: the block frees, then the callback's work): KAMITE_NATIVE_AUDIO_PSMOUT;
-        // unset = shadow in dev replays, off in play; off with the RCV pass + mixer off (its callback is their code)
+        // unset = live in dev replays (K's shadow run of 2838468: 123,265 calls matched, 0 declined, 0 skipped, ram = the
+        // previous build in all 68; Dec 10), off in play; off with the RCV pass + mixer off (its callback is their code)
         std::string psmoutText;
-        Mode psmout = parseMode("KAMITE_NATIVE_AUDIO_PSMOUT", replaying ? Mode::Shadow : Mode::Off, psmoutText);
+        Mode psmout = parseMode("KAMITE_NATIVE_AUDIO_PSMOUT", replaying ? Mode::Live : Mode::Off, psmoutText);
         if (audio == Mode::Off)
             psmout = Mode::Off;
         g_sites[kSiteRcv].mode = g_sites[kSiteMixer].mode = audio;

@@ -24,7 +24,7 @@ namespace kamite::audio::cri_native
     // live (1) / 0 as above; its shadow also compares every SIF DMA reply.
     // KAMITE_NATIVE_AUDIO_PSMOUT (hidden, step 1b part 2: the PSMOUT thread's period f_55F8: libsd's half, the finished
     // half's ADMA blocks DATA -> FREE, then the callback's work, the RCV pass and the core's mixer, as above): unset =
-    // shadow in dev replays (replaying), off in play; shadow / live (1) / 0; off whenever KAMITE_NATIVE_AUDIO is.
+    // live in dev replays (replaying), off in play; shadow / live (1) / 0; off whenever KAMITE_NATIVE_AUDIO is.
     void install(const char *output, const char *header, bool replaying);
 
     // At exit (native::flush): the shadow summary, and a line per native in the log.
