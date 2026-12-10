@@ -126,12 +126,25 @@ if(KAMITE_GPU AND TARGET kamite)
         set(KAMITE_GPU_SHADERC_EXE "$<TARGET_FILE:gpu_shaderc>")
         set(KAMITE_GPU_SHADERC_DEP gpu_shaderc)
     endif()
+    # The portable toolchain links gpu_shaderc for /lib64/ld-linux-x86-64.so.2, which a Nix build has not: start it
+    # through the host's glibc loader there, as build.py's host_command does (KAMITE_HOST_LOADER, else the Nix compiler's)
+    set(KAMITE_GPU_SHADERC_LOADER "")
+    if(KAMITE_LINUX_PORTABLE AND NOT KAMITE_GPU_SHADERC)
+        set(KAMITE_GPU_SHADERC_LOADER "$ENV{KAMITE_HOST_LOADER}")
+        if(NOT KAMITE_GPU_SHADERC_LOADER AND DEFINED ENV{NIX_CC} AND EXISTS "$ENV{NIX_CC}/nix-support/dynamic-linker")
+            file(READ "$ENV{NIX_CC}/nix-support/dynamic-linker" KAMITE_GPU_SHADERC_LOADER)
+            string(STRIP "${KAMITE_GPU_SHADERC_LOADER}" KAMITE_GPU_SHADERC_LOADER)
+        endif()
+        if(KAMITE_GPU_SHADERC_LOADER AND NOT EXISTS "${KAMITE_GPU_SHADERC_LOADER}")
+            set(KAMITE_GPU_SHADERC_LOADER "")
+        endif()
+    endif()
     set(KAMITE_GPU_SHADER_DIR "${CMAKE_SOURCE_DIR}/src/kamite/render/gpu/shaders")
     set(KAMITE_GPU_SHADERS_H "${CMAKE_BINARY_DIR}/generated_gpu/kamite/render/gpu/gpu_shaders.h")
     file(GLOB KAMITE_GPU_SHADER_SOURCES CONFIGURE_DEPENDS "${KAMITE_GPU_SHADER_DIR}/*.glsl")
     add_custom_command(OUTPUT "${KAMITE_GPU_SHADERS_H}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/generated_gpu/kamite/render/gpu"
-        COMMAND "${KAMITE_GPU_SHADERC_EXE}" "${KAMITE_GPU_SHADER_DIR}/shaders.txt" "${KAMITE_GPU_SHADER_DIR}" "${KAMITE_GPU_SHADERS_H}"
+        COMMAND ${KAMITE_GPU_SHADERC_LOADER} "${KAMITE_GPU_SHADERC_EXE}" "${KAMITE_GPU_SHADER_DIR}/shaders.txt" "${KAMITE_GPU_SHADER_DIR}" "${KAMITE_GPU_SHADERS_H}"
         DEPENDS "${KAMITE_GPU_SHADER_DIR}/shaders.txt" ${KAMITE_GPU_SHADER_SOURCES} ${KAMITE_GPU_SHADERC_DEP}
         COMMENT "The new renderer's shaders (gpu_shaderc)" VERBATIM)
     add_custom_target(kamite_gpu_shaders DEPENDS "${KAMITE_GPU_SHADERS_H}")
