@@ -39,7 +39,7 @@ option(KAMITE_SDL_INPUT "Read controllers through SDL3" ON)
 set(PS2X_ENABLE_SDL_INPUT ${KAMITE_SDL_INPUT} CACHE BOOL "" FORCE)
 # The new renderer (the SDL_GPU swap, step 3: the tech deck's claude/swap-plan.md): drawn beside the GS on SDL_GPU in dev replays
 # (KAMITE_GPU_CHECK=1), play unchanged until the swap goes live. Builds SDL3 with its GPU and video subsystems (Linux: no
-# window system yet, offscreen and dummy only) and the shaders while the game builds (tools/gpu_shaderc). Windows and Linux.
+# window system yet, offscreen and dummy only) and the shaders while the game builds (src/kamite/render/gpu/shaderc). Windows and Linux.
 if(WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
     set(KAMITE_GPU_DEFAULT ON)
 else()
@@ -120,7 +120,7 @@ if(KAMITE_GPU AND TARGET kamite)
         if(NOT TARGET shaderc)
             include("${CMAKE_SOURCE_DIR}/thirdparty/pcsx2-gs/shaderc.cmake")
         endif()
-        add_executable(gpu_shaderc EXCLUDE_FROM_ALL tools/gpu_shaderc/gpu_shaderc.cpp)
+        add_executable(gpu_shaderc EXCLUDE_FROM_ALL src/kamite/render/gpu/shaderc/gpu_shaderc.cpp)
         target_link_libraries(gpu_shaderc PRIVATE shaderc)
         set_target_properties(gpu_shaderc PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
         set(KAMITE_GPU_SHADERC_EXE "$<TARGET_FILE:gpu_shaderc>")

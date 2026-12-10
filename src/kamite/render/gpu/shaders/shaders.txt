@@ -1,4 +1,4 @@
-# The new renderer's shaders, compiled while the game builds (tools/gpu_shaderc: the shaderc the GS uses, its options), into
+# The new renderer's shaders, compiled while the game builds (shaderc/gpu_shaderc: the shaderc the GS uses, its options), into
 # gpu_shaders.h. A line: name, stage (vert / frag), source, the macros it is compiled with.
 draw_vert vert draw.glsl VERTEX_SHADER
 draw_frag frag draw.glsl FRAGMENT_SHADER

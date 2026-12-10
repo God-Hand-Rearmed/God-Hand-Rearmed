@@ -11,7 +11,7 @@
 #include "runtime/gs/gs_frame_list.h"
 #include "runtime/ps2_native_screen.h"
 
-#include "kamite/render/gpu/gpu_shaders.h" // generated at build time (shaders/shaders.txt, tools/gpu_shaderc)
+#include "kamite/render/gpu/gpu_shaders.h" // generated at build time (shaders/shaders.txt, shaderc/gpu_shaderc.cpp)
 
 #include <SDL3/SDL.h>
 
