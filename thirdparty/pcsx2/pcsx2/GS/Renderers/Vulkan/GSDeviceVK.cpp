@@ -2863,6 +2863,11 @@ bool GSDeviceVK::CheckFeatures()
 
 	m_features.prefer_new_textures = true;
 	m_features.provoking_vertex_last = m_optional_extensions.vk_ext_provoking_vertex;
+	// pcsx2gs (Kamite), dev, cloud only (swap-plan.md "Step 3 part 2: the fourth chat"; strip-list.md): KAMITE_GS_PROVOKING_FIRST=1 draws
+	// PCSX2's own draws with the provoking vertex the live native draws and SDL_GPU use (first), flat colours fixed as on DX11
+	// (HandleFlatShadedVertices): lavapipe sets a triangle up in another vertex order under the last-vertex mode
+	if (const char* v = std::getenv("KAMITE_GS_PROVOKING_FIRST"); v && *v == '1')
+		m_features.provoking_vertex_last = false;
 	m_features.vs_expand = !GSConfig.DisableVertexShaderExpand;
 
 	if (!m_features.texture_barrier)

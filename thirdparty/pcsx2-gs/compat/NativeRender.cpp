@@ -3386,9 +3386,11 @@ void pcsx2gs::native::HW::ConfDump(const char* base)
 	GSHWDrawConfig::DumpConfig(std::string(base) + ".txt", c);
 	if (std::FILE* f = std::fopen((std::string(base) + ".txt").c_str(), "a"))
 	{
-		std::fprintf(f, "kamite: texture %dx%d, %d mip levels; HWMipmap %d TriFilter %d; ps.persp_color %u\n", c.tex ? c.tex->GetWidth() : 0,
+		std::fprintf(f, "kamite: texture %dx%d, %d mip levels; HWMipmap %d TriFilter %d; ps.persp_color %u; provoking last %d\n", c.tex ? c.tex->GetWidth() : 0,
 			c.tex ? c.tex->GetHeight() : 0, c.tex ? c.tex->GetMipmapLevels() : 0, GSConfig.HWMipmap ? 1 : 0, static_cast<int>(GSConfig.TriFilter),
-			static_cast<unsigned>(c.ps.persp_color));
+			static_cast<unsigned>(c.ps.persp_color), g_gs_device->Features().provoking_vertex_last ? 1 : 0);
+		std::fprintf(f, "kamite: rt %dx%d ds %dx%d scissor %d,%d-%d,%d\n", c.rt ? c.rt->GetWidth() : 0, c.rt ? c.rt->GetHeight() : 0,
+			c.ds ? c.ds->GetWidth() : 0, c.ds ? c.ds->GetHeight() : 0, c.scissor.x, c.scissor.y, c.scissor.z, c.scissor.w);
 		std::fclose(f);
 	}
 	if (std::FILE* f = std::fopen((std::string(base) + ".bin").c_str(), "wb"))
