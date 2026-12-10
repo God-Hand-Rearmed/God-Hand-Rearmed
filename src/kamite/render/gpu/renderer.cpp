@@ -164,8 +164,11 @@ namespace kamite::gpu
 			void Close(std::FILE* report);
 			void Records(const u8* p, size_t n); // whole records
 			// dev: KAMITE_GPU_PIXEL=<frame>,<x>,<y>: every draw of that frame that changes the picture's pixel there, logged
-			int m_traceFrame = -1, m_traceX = 0, m_traceY = 0;
-			u32 m_traceLast = 0;
+			int m_traceFrame = -1, m_traceX = 0, m_traceY = 0, m_traceLastFrame = -1; // KAMITE_GPU_PIXEL=<frame>,<x>,<y>[,<last frame>]
+			bool Traced() const { return static_cast<int>(m_frame) >= m_traceFrame && static_cast<int>(m_frame) <= m_traceLastFrame; }
+			u32 m_traceLast = 0, m_traceShown = 0;
+			void TracePixels(u32 out[2]);
+			void TraceScreen(u32 kind);
 			u32 m_traceDraw = 0;
 			void Trace(const Plan& plan);
 			void SetSettings(const Settings& set); // the GS's (it opens after the replay's report starts us; F2 changes)
@@ -268,6 +271,13 @@ namespace kamite::gpu
 			std::vector<u32> m_dumpFrames;
 			std::string m_base;
 			Counts m_n;
+			struct GapSeen
+			{
+				u32 frame;
+				u8 programs;
+				ps2x::gs::frame::State st;
+			};
+			std::vector<GapSeen> m_gapSeen[G_COUNT]; // the first draws of each gap (render.txt "gpu gap")
 			std::string m_firstError;
 
 			// helpers
@@ -1696,9 +1706,13 @@ namespace kamite::gpu
 					++m_n.screens_skipped[op.kind & 15u];
 					OwnPacket(op);
 				}
+				if (Traced())
+					TraceScreen(op.kind);
 				return;
 			}
 			Effect(op);
+			if (Traced())
+				TraceScreen(op.kind);
 		}
 
 		// ---- the frame's end: PCSX2's GSRenderer::Merge for one circuit (a copy of its frame buffer), the digest ----
@@ -1970,12 +1984,17 @@ namespace kamite::gpu
 						if (gap == G_NONE)
 						{
 							Draw(m_plan);
-							if (static_cast<int>(m_frame) == m_traceFrame)
+							if (Traced())
 								Trace(m_plan);
 						}
-						else if (static_cast<int>(m_frame) == m_traceFrame)
-							std::fprintf(stderr, "[gpu] frame %u: a draw not drawn: %s (frame %llx zbuf %llx)\n", m_frame, kGapNames[gap],
-								static_cast<unsigned long long>(st.frame), static_cast<unsigned long long>(st.zbuf));
+						else
+						{
+							if (Traced())
+								std::fprintf(stderr, "[gpu] frame %u: a draw not drawn: %s (frame %llx zbuf %llx)\n", m_frame, kGapNames[gap],
+									static_cast<unsigned long long>(st.frame), static_cast<unsigned long long>(st.zbuf));
+							if (gap != G_NOTHING && m_gapSeen[gap].size() < 3)
+								m_gapSeen[gap].push_back({m_frame, programs, st});
+						}
 						break;
 					}
 					case K_TRANSFER:
@@ -2066,7 +2085,8 @@ namespace kamite::gpu
 			m_base = base;
 			m_planner.SetSettings(set);
 			if (const char* px = std::getenv("KAMITE_GPU_PIXEL"))
-				std::sscanf(px, "%d,%d,%d", &m_traceFrame, &m_traceX, &m_traceY);
+				if (std::sscanf(px, "%d,%d,%d,%d", &m_traceFrame, &m_traceX, &m_traceY, &m_traceLastFrame) < 4)
+					m_traceLastFrame = m_traceFrame;
 			if (const char* d = std::getenv("KAMITE_GPU_DUMP"))
 			{
 				// "100,200-210": those frames as <base>.gpupic.<frame>.pam
@@ -2160,6 +2180,14 @@ namespace kamite::gpu
 					static_cast<unsigned long long>(m_n.resets),
 					m_n.vsyncs ? static_cast<double>(m_n.ns_work) / 1e6 / static_cast<double>(m_n.vsyncs) : 0.0);
 				std::fputs(m_planner.Report().c_str(), report);
+				// the first draws of each gap (dev: where the renderer's model ends; strip-list.md)
+				for (u32 g = 0; g < G_COUNT; g++)
+					for (const GapSeen& e : m_gapSeen[g])
+						std::fprintf(report, "gpu gap %s: frame %u programs %02x prim %llx frame %llx zbuf %llx test %llx alpha %llx tex0 %llx tex1 %llx clamp %llx\n",
+							kGapNames[g], e.frame, e.programs, static_cast<unsigned long long>(e.st.prim), static_cast<unsigned long long>(e.st.frame),
+							static_cast<unsigned long long>(e.st.zbuf), static_cast<unsigned long long>(e.st.test),
+							static_cast<unsigned long long>(e.st.alpha), static_cast<unsigned long long>(e.st.tex0),
+							static_cast<unsigned long long>(e.st.tex1), static_cast<unsigned long long>(e.st.clamp));
 				std::fprintf(report, "gpu screen ops (kind: ran / the GS would draw its packet):");
 				for (u32 k = 1; k < 16; k++)
 					if (m_n.screens[k] || m_n.screens_skipped[k])
@@ -2181,41 +2209,102 @@ namespace kamite::gpu
 			}
 		}
 
+		// KAMITE_GPU_PIXEL's read: the picture's (page 0x70) and the shown picture's (page 0) pixel, 0 where the target isn't kept
+		void Renderer::TracePixels(u32 out[2])
+		{
+			out[0] = out[1] = 0;
+			Flush();
+			for (int k = 0; k < 2; k++)
+			{
+				Target* t = FindTarget(k == 0 ? 0x70u * 32u : 0u, false);
+				if (!t)
+					continue;
+				Cmd();
+				SDL_GPUTransferBufferCreateInfo ti = {SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, 4, 0};
+				SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(m_dev, &ti);
+				SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(m_cmd);
+				SDL_GPUTextureRegion src = {t->tex, 0, 0, static_cast<u32>(m_traceX), static_cast<u32>(m_traceY), 0, 1, 1, 1};
+				SDL_GPUTextureTransferInfo dst = {tb, 0, 1, 1};
+				SDL_DownloadFromGPUTexture(cp, &src, &dst);
+				SDL_EndGPUCopyPass(cp);
+				Submit(true);
+				std::memcpy(&out[k], SDL_MapGPUTransferBuffer(m_dev, tb, false), 4);
+				SDL_UnmapGPUTransferBuffer(m_dev, tb);
+				SDL_ReleaseGPUTransferBuffer(m_dev, tb);
+			}
+		}
+
+		// after a screen op of the traced frame (the GS's side: compat/NativeRenderVK.cpp PixelProbe, KAMITE_GS_PIXEL)
+		void Renderer::TraceScreen(u32 kind)
+		{
+			u32 v[2];
+			TracePixels(v);
+			if (v[0] != m_traceLast || v[1] != m_traceShown)
+				std::fprintf(stderr, "[gpu] pixel %d,%d frame %u: screen op %u -> picture %08x shown %08x\n", m_traceX, m_traceY, m_frame,
+					kind, v[0], v[1]);
+			m_traceLast = v[0], m_traceShown = v[1];
+		}
+
 		void Renderer::Trace(const Plan& plan)
 		{
 			++m_traceDraw;
-			Target* t = FindTarget(0x70u * 32u, false);
-			if (!t || plan.rt.tbp0 != 0x70u * 32u)
-			{
-				std::fprintf(stderr, "[gpu] frame %d: draw %u to %x (depth %x)\n", m_traceFrame, m_traceDraw, plan.rt.tbp0, plan.ds.tbp0);
-				return;
-			}
-			Flush();
-			Cmd();
-			SDL_GPUTransferBufferCreateInfo ti = {SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, 4, 0};
-			SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(m_dev, &ti);
-			SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(m_cmd);
-			SDL_GPUTextureRegion src = {t->tex, 0, 0, static_cast<u32>(m_traceX), static_cast<u32>(m_traceY), 0, 1, 1, 1};
-			SDL_GPUTextureTransferInfo dst = {tb, 0, 1, 1};
-			SDL_DownloadFromGPUTexture(cp, &src, &dst);
-			SDL_EndGPUCopyPass(cp);
-			Submit(true);
-			u32 v;
-			std::memcpy(&v, SDL_MapGPUTransferBuffer(m_dev, tb, false), 4);
-			SDL_UnmapGPUTransferBuffer(m_dev, tb);
-			SDL_ReleaseGPUTransferBuffer(m_dev, tb);
-			if (v != m_traceLast)
+			u32 v[2];
+			TracePixels(v);
+			if (v[0] != m_traceLast || v[1] != m_traceShown)
 			{
 				std::fprintf(stderr,
-					"[gpu] pixel %d,%d frame %d: draw %u -> %08x (was %08x): tfx %u iip %d persp %d fog %d lod %d rta %d zfloor %d zclamp %d af %u, "
-					"passes %u [atst %u blend %u const %d zwe %d colour %d] [atst %u blend %u const %d zwe %d colour %d], ztst %u, keep alpha %d, "
-					"sampler %02x, tex0 %016llx, prims %zu, read %d,%d-%d,%d\n",
-					m_traceX, m_traceY, m_traceFrame, m_traceDraw, v, m_traceLast, plan.tfx, plan.iip, plan.persp, plan.fog, plan.lod, plan.rta,
-					plan.zfloor, plan.zclamp, plan.af, plan.npass, plan.pass[0].atst, plan.pass[0].blend, plan.pass[0].blend_const ? 1 : 0,
-					plan.pass[0].zwe ? 1 : 0, plan.pass[0].color ? 1 : 0, plan.pass[1].atst, plan.pass[1].blend, plan.pass[1].blend_const ? 1 : 0,
-					plan.pass[1].zwe ? 1 : 0, plan.pass[1].color ? 1 : 0, plan.ztst, plan.keep_alpha ? 1 : 0, plan.sampler,
-					static_cast<unsigned long long>(plan.tex0), plan.idx.size() / 3, plan.read[0], plan.read[1], plan.read[2], plan.read[3]);
-				m_traceLast = v;
+					"[gpu] pixel %d,%d frame %u: draw %u to %x -> picture %08x shown %08x (was %08x %08x): tfx %u iip %d persp %d fog %d lod %d rta %d "
+					"zfloor %d zclamp %d af %u, passes %u [atst %u blend %u const %d zwe %d colour %d] [atst %u blend %u const %d zwe %d colour %d], "
+					"ztst %u, keep alpha %d, sampler %02x, tex0 %016llx, prims %zu, read %d,%d-%d,%d\n",
+					m_traceX, m_traceY, m_frame, m_traceDraw, plan.rt.tbp0, v[0], v[1], m_traceLast, m_traceShown, plan.tfx, plan.iip, plan.persp,
+					plan.fog, plan.lod, plan.rta, plan.zfloor, plan.zclamp, plan.af, plan.npass, plan.pass[0].atst, plan.pass[0].blend,
+					plan.pass[0].blend_const ? 1 : 0, plan.pass[0].zwe ? 1 : 0, plan.pass[0].color ? 1 : 0, plan.pass[1].atst, plan.pass[1].blend,
+					plan.pass[1].blend_const ? 1 : 0, plan.pass[1].zwe ? 1 : 0, plan.pass[1].color ? 1 : 0, plan.ztst, plan.keep_alpha ? 1 : 0,
+					plan.sampler, static_cast<unsigned long long>(plan.tex0), plan.idx.size() / 3, plan.read[0], plan.read[1], plan.read[2],
+					plan.read[3]);
+				m_traceLast = v[0], m_traceShown = v[1];
+				// the draw's inputs, laid out as the GS's side writes its live draw's (NativeRenderVK.cpp g_probeDraw): the push
+				// constants (64 bytes), counts, vertices, indices: gpu_draw_<frame>_<draw>.bin in the working folder
+				char name[64];
+				std::snprintf(name, sizeof(name), "gpu_draw_%u_%u.bin", m_frame, m_traceDraw);
+				if (std::FILE* file = std::fopen(name, "wb"))
+				{
+					float pc[16] = {plan.vertex_scale[0], plan.vertex_scale[1], plan.vertex_offset[0], plan.vertex_offset[1], plan.st_scale[0],
+						plan.st_scale[1], 0.0f, plan.depth_scale, plan.fog_aref[0], plan.fog_aref[1], plan.fog_aref[2], plan.fog_aref[3],
+						plan.max_depth_ps, 0.0f, 0.0f, 0.0f};
+					std::memcpy(&pc[6], &plan.max_depth, 4);
+					const u32 counts[4] = {static_cast<u32>(plan.verts.size()), static_cast<u32>(plan.idx.size()), plan.sampler,
+						m_lastTex ? static_cast<u32>(m_lastTex->w | (m_lastTex->h << 16)) : 0u};
+					std::fwrite(pc, 4, 16, file);
+					std::fwrite(counts, 4, 4, file);
+					std::fwrite(plan.verts.data(), sizeof(Vtx), plan.verts.size(), file);
+					std::fwrite(plan.idx.data(), 2, plan.idx.size(), file);
+					std::fclose(file);
+				}
+				// the texture it sampled (RGBA8): gpu_draw_<frame>_<draw>.tex
+				if (m_lastTex && m_lastTex->tex)
+				{
+					const u32 w = static_cast<u32>(m_lastTex->w), h = static_cast<u32>(m_lastTex->h);
+					Cmd();
+					SDL_GPUTransferBufferCreateInfo ti = {SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, w * h * 4u, 0};
+					SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(m_dev, &ti);
+					SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(m_cmd);
+					SDL_GPUTextureRegion src = {m_lastTex->tex, 0, 0, 0, 0, 0, w, h, 1};
+					SDL_GPUTextureTransferInfo dst = {tb, 0, w, h};
+					SDL_DownloadFromGPUTexture(cp, &src, &dst);
+					SDL_EndGPUCopyPass(cp);
+					Submit(true);
+					std::snprintf(name, sizeof(name), "gpu_draw_%u_%u.tex", m_frame, m_traceDraw);
+					if (std::FILE* file = std::fopen(name, "wb"))
+					{
+						const u32 wh[2] = {w, h};
+						std::fwrite(wh, 4, 2, file);
+						std::fwrite(SDL_MapGPUTransferBuffer(m_dev, tb, false), 4, w * h, file);
+						SDL_UnmapGPUTransferBuffer(m_dev, tb);
+						std::fclose(file);
+					}
+					SDL_ReleaseGPUTransferBuffer(m_dev, tb);
+				}
 			}
 		}
 

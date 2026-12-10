@@ -7,6 +7,7 @@
 // blending with ordinary factors and a blend constant, push constants, a combined image sampler, depth output. The diff
 // (dev tooling) uses compute with a storage buffer, which SDL_GPU has too.
 #include "NativeRender.h"
+#include "NativeCapture.h" // HW::ConfDump (the swap's step 3, dev)
 #include "pcsx2gs_api.h"
 
 #include "common/Console.h"
@@ -41,6 +42,8 @@ namespace pcsx2gs
 	extern std::atomic<bool> g_perspectiveShading; // compat/Bridge.cpp: pcsx2gs_set_option("perspective_shading")
 	extern std::atomic<uint32_t> g_frame;           // compat/Bridge.cpp: Vsync
 	extern bool g_nativeLivePair;                   // compat/Bridge.cpp: the open batch is live
+	extern int g_pixelProbeFrame;                   // below: KAMITE_GS_PIXEL (the swap's step 3, dev)
+	extern std::vector<u8> g_probeDraw;
 }
 
 // GSDeviceVK's friend (GSDeviceVK.h): what the native draw needs of the device that has no public door.
@@ -1374,6 +1377,17 @@ namespace
 														  static_cast<float>(ctx.TEST.AREF) - small_val;
 		pc.max_depth_ps = static_cast<float>(0xFFFFu) * 0x1p-32f;
 		vkCmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+		if (pcsx2gs::g_pixelProbeFrame >= 0) // the swap's step 3 (dev): the inputs, written by PixelProbe if the pixel changes
+		{
+			pcsx2gs::g_probeDraw.assign(reinterpret_cast<const u8*>(&pc), reinterpret_cast<const u8*>(&pc) + sizeof(pc));
+			const u32 counts[4] = {static_cast<u32>(verts.size()), static_cast<u32>(idx.size()), gs.sampler.key,
+				static_cast<u32>(tex->GetWidth() | (tex->GetHeight() << 16))};
+			pcsx2gs::g_probeDraw.insert(pcsx2gs::g_probeDraw.end(), reinterpret_cast<const u8*>(counts), reinterpret_cast<const u8*>(counts + 4));
+			pcsx2gs::g_probeDraw.insert(pcsx2gs::g_probeDraw.end(), reinterpret_cast<const u8*>(verts.data()),
+				reinterpret_cast<const u8*>(verts.data() + verts.size()));
+			pcsx2gs::g_probeDraw.insert(pcsx2gs::g_probeDraw.end(), reinterpret_cast<const u8*>(idx.data()),
+				reinterpret_cast<const u8*>(idx.data() + idx.size()));
+		}
 		for (u32 i = 0; i < npass; i++)
 		{
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes[i]);
@@ -2341,6 +2355,72 @@ void pcsx2gs::native::Picture(GSTexture* current)
 	dev->InvalidateCachedState();
 	g_pic.pending.emplace_back(f, dev->GetCurrentFenceCounter());
 	g_pic.dispatched = true;
+}
+
+// The swap's step 3 (dev; swap-plan.md "Step 3 part 2"): KAMITE_GS_PIXEL=<frame>,<x>,<y>: after every GS draw and screen op of
+// that frame (pic.bin's numbering), the picture's (TBP0 0xE00) and the shown picture's (TBP0 0) pixel there, logged when either
+// changes, as the new renderer's KAMITE_GPU_PIXEL logs its own: the two traces line up. Each read waits for the GPU: one frame.
+namespace pcsx2gs
+{
+	int g_pixelProbeFrame = [] {
+		const char* v = std::getenv("KAMITE_GS_PIXEL");
+		int f = -1, x = 0, y = 0;
+		return v && std::sscanf(v, "%d,%d,%d", &f, &x, &y) == 3 ? f : -1;
+	}();
+	std::vector<u8> g_probeDraw; // the last live draw's inputs (SubmitLive): push constants, counts, vertices, indices
+	void PixelProbe(const char* what)
+	{
+		static int px = -1, py = -1, to = -1; // KAMITE_GS_PIXEL=<frame>,<x>,<y>[,<last frame>]
+		static u32 n = 0, last[2] = {0xFFFFFFFFu, 0xFFFFFFFFu};
+		if (px < 0 && std::sscanf(std::getenv("KAMITE_GS_PIXEL"), "%*d,%d,%d,%d", &px, &py, &to) < 3)
+			to = g_pixelProbeFrame;
+		const int f = static_cast<int>(g_pic.frame);
+		if (f < g_pixelProbeFrame || f > to || !g_texture_cache)
+			return;
+		++n;
+		u32 v[2] = {};
+		for (int k = 0; k < 2; k++)
+		{
+			GSTextureCache::Target* t = g_texture_cache->GetTargetWithSharedBits(k == 0 ? 0xE00u : 0u, PSMCT32);
+			if (!t || !t->m_texture)
+				continue;
+			const float sc = t->GetScale();
+			const int x = static_cast<int>(px * sc), y = static_cast<int>(py * sc);
+			std::unique_ptr<GSDownloadTexture> dl = g_gs_device->CreateDownloadTexture(1, 1, GSTexture::Format::Color);
+			if (!dl)
+				continue;
+			dl->CopyFromTexture(GSVector4i(0, 0, 1, 1), t->m_texture, GSVector4i(x, y, x + 1, y + 1), 0, true);
+			dl->Flush();
+			if (dl->Map(GSVector4i(0, 0, 1, 1)))
+			{
+				std::memcpy(&v[k], dl->GetMapPointer(), 4);
+				dl->Unmap();
+			}
+		}
+		if (v[0] != last[0] || v[1] != last[1])
+		{
+			std::fprintf(stderr, "[gs] pixel %d,%d frame %d: %s (%u) -> picture %08x shown %08x%s\n", px, py, f, what, n, v[0], v[1],
+				std::strcmp(what, "draw") != 0 ? "" : g_probeDraw.empty() ? " (the GS's own draw)" : " (a live native draw)");
+			if (g_probeDraw.empty() && std::strcmp(what, "draw") == 0)
+			{
+				char name[64];
+				std::snprintf(name, sizeof(name), "gs_own_%d_%u", f, n);
+				pcsx2gs::native::HW::ConfDump(name);
+			}
+			if (!g_probeDraw.empty() && std::strcmp(what, "draw") == 0)
+			{
+				char name[64];
+				std::snprintf(name, sizeof(name), "gs_draw_%d_%u.bin", f, n); // in the working folder
+				if (std::FILE* file = std::fopen(name, "wb"))
+				{
+					std::fwrite(g_probeDraw.data(), 1, g_probeDraw.size(), file);
+					std::fclose(file);
+				}
+			}
+		}
+		g_probeDraw.clear();
+		last[0] = v[0], last[1] = v[1];
+	}
 }
 
 void pcsx2gs::native::PictureVSync()

@@ -42,6 +42,8 @@ namespace pcsx2gs
 	bool TrianglesAreQuads(const GSVertex* v, const u16* index, size_t count); // the quad test, for NativeRender.cpp
 	// the swap's step 2 (compat/NativeFrame.h): every GS draw, held against the frame list (dev replays)
 	extern bool g_frameCheck;
+	extern int g_pixelProbeFrame; // the swap's step 3 (dev): KAMITE_GS_PIXEL's frame, -1 off (compat/NativeRenderVK.cpp)
+	void PixelProbe(const char* what);
 	namespace frame
 	{
 		void GsDraw(const GSVertex* v, const u16* idx, u32 count, bool virt, u32 virt_v, u32 virt_i, u32 prim,
@@ -2800,7 +2802,11 @@ void GSState::FlushPrim()
 		}
 
 		if (!skip_draw)
+		{
 			Draw();
+			if (pcsx2gs::g_pixelProbeFrame >= 0) // pcsx2gs (Kamite): the swap's step 3, dev
+				pcsx2gs::PixelProbe("draw");
+		}
 		else if (m_km_trace_skipped) // pcsx2gs (Kamite): B: no Draw, so the float-overflow flag the GS's own trace would have left
 			pcsx2gs::NativeTraceDone(*this);
 

@@ -49,6 +49,8 @@ namespace pcsx2gs
 
 namespace pcsx2gs
 {
+    extern int g_pixelProbeFrame; // the swap's step 3 (dev): KAMITE_GS_PIXEL (compat/NativeRenderVK.cpp)
+    void PixelProbe(const char *what);
     extern std::atomic<uint32_t> g_frame; // below; GSRendererHW::ApplyPreciseDepth starts its lines over each frame
     // The draw dump (diagnostic: pcsx2gs_set_option("draw_dump", "<file base>"), Shift+F10 in the port): 1 = armed, starts
     // at the next vsync; 2 = recording the frame (GSRendererHW::KamiteDumpDraw); at the vsync after it,
@@ -1592,6 +1594,8 @@ PCSX2GS_EXPORT void pcsx2gs_native_draw(const Pcsx2GsNativeDraw *draw)
                 g_gs_renderer->Flush(GSState::GSFlushReason::UNKNOWN);
             pcsx2gs::frame::GsFallback(false);
         }
+        if (pcsx2gs::g_pixelProbeFrame >= 0) // the swap's step 3 (dev): KAMITE_GS_PIXEL
+            pcsx2gs::PixelProbe("screen op");
         pcsx2gs::frame::GsScreen(op.kind);
         return;
     }

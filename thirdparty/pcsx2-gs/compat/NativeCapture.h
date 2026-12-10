@@ -236,6 +236,8 @@ namespace pcsx2gs::native
 		static bool TraceSkip();
 		static void TraceDone(GSState& s);
 		static void TraceHandback();
+		// the swap's step 3 (dev, KAMITE_GS_PIXEL): the GS's own last draw (m_conf: GSHWDrawConfig::DumpConfig, its vertices and indices)
+		static void ConfDump(const char* base);
 		static std::string CacheState(); // the texture cache as bytes: every list in order, every object (dev check)
 		// The GS's Draw at a capture site after a cache call: an armed hand-back check compares there.
 		static void Handback(u8 site, const void* a, const void* b, const GSVector2i* size);

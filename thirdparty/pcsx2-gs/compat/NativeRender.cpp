@@ -1406,7 +1406,25 @@ namespace
 		n.site = S_SRC_OUT;
 		n.src = src;
 		if (src.target || src.from_target || src.shared_texture)
+		{
+			// the swap's step 3 (dev): what the cache made of a texture on a target, for the new renderer to mirror (the first 8)
+			static u32 s_logged = 0;
+			if (s_logged < 8u)
+			{
+				++s_logged;
+				const GSTextureCache::Target* ft = static_cast<const GSTextureCache::Target*>(src.from_target);
+				std::fprintf(stderr,
+					"[native] source from target: TEX0 %016llx CLAMP %016llx; source %dx%d (texture %dx%d) scale %.2f target %d direct %d shared %d "
+					"b32 %d region %016llx valid %d,%d-%d,%d alpha %d %u-%u; from TBP0 %x TBW %u PSM %x rt alpha scale %d valid %d,%d-%d,%d\n",
+					static_cast<unsigned long long>(TEX0.U64), static_cast<unsigned long long>(MIP_CLAMP.U64), src.unscaled.x, src.unscaled.y,
+					src.tex_size.x, src.tex_size.y, src.scale, src.target ? 1 : 0, src.target_direct ? 1 : 0, src.shared_texture ? 1 : 0,
+					src.b32 ? 1 : 0, static_cast<unsigned long long>(src.region), src.valid_rect.x, src.valid_rect.y, src.valid_rect.z,
+					src.valid_rect.w, src.valid_alpha_minmax ? 1 : 0, src.alpha_min, src.alpha_max, ft ? ft->m_TEX0.TBP0 : 0xFFFFu,
+					ft ? ft->m_TEX0.TBW : 0u, ft ? ft->m_TEX0.PSM : 0u, ft ? (ft->m_rt_alpha_scale ? 1 : 0) : -1, ft ? ft->m_valid.x : 0,
+					ft ? ft->m_valid.y : 0, ft ? ft->m_valid.z : 0, ft ? ft->m_valid.w : 0);
+			}
 			return X_SRC_TARGET;
+		}
 		if (src.valid_alpha_minmax)
 		{
 			d.CalcAlpha(src.alpha_min, src.alpha_max);
@@ -3354,4 +3372,58 @@ std::string pcsx2gs::native::Report1e()
 		i = j;
 	}
 	return text;
+}
+
+// The swap's step 3 (dev, KAMITE_GS_PIXEL; NativeRenderVK.cpp PixelProbe): the GS's own last draw, as PCSX2 configured it:
+// <base>.txt (GSHWDrawConfig::DumpConfig) and <base>.bin (the 64-byte VS constants, the PS constants' first 160 bytes, the counts, the
+// vertices, the indices) in the working folder
+void pcsx2gs::native::HW::ConfDump(const char* base)
+{
+	GSRendererHW* r = static_cast<GSRendererHW*>(g_gs_renderer.get());
+	if (!r)
+		return;
+	const GSHWDrawConfig& c = r->m_conf;
+	GSHWDrawConfig::DumpConfig(std::string(base) + ".txt", c);
+	if (std::FILE* f = std::fopen((std::string(base) + ".txt").c_str(), "a"))
+	{
+		std::fprintf(f, "kamite: texture %dx%d, %d mip levels; HWMipmap %d TriFilter %d; ps.persp_color %u\n", c.tex ? c.tex->GetWidth() : 0,
+			c.tex ? c.tex->GetHeight() : 0, c.tex ? c.tex->GetMipmapLevels() : 0, GSConfig.HWMipmap ? 1 : 0, static_cast<int>(GSConfig.TriFilter),
+			static_cast<unsigned>(c.ps.persp_color));
+		std::fclose(f);
+	}
+	if (std::FILE* f = std::fopen((std::string(base) + ".bin").c_str(), "wb"))
+	{
+		std::fwrite(&c.cb_vs, 1, 64, f);
+		std::fwrite(&c.cb_ps, 1, 160, f);
+		const u32 counts[4] = {c.nverts, c.nindices, c.sampler.key, static_cast<u32>(c.alpha_test)};
+		std::fwrite(counts, 4, 4, f);
+		if (c.verts)
+			std::fwrite(c.verts, sizeof(GSVertex), c.nverts, f);
+		if (c.indices)
+			std::fwrite(c.indices, 2, c.nindices, f);
+		std::fclose(f);
+	}
+	// the texture it sampled (level 0, RGBA8): <base>.tex
+	if (GSTexture* t = c.tex; t && t->GetFormat() == GSTexture::Format::Color)
+	{
+		const int w = t->GetWidth(), h = t->GetHeight();
+		std::unique_ptr<GSDownloadTexture> dl = g_gs_device->CreateDownloadTexture(w, h, GSTexture::Format::Color);
+		if (dl)
+		{
+			dl->CopyFromTexture(GSVector4i(0, 0, w, h), t, GSVector4i(0, 0, w, h), 0, true);
+			dl->Flush();
+			if (dl->Map(GSVector4i(0, 0, w, h)))
+			{
+				if (std::FILE* f = std::fopen((std::string(base) + ".tex").c_str(), "wb"))
+				{
+					const u32 wh[2] = {static_cast<u32>(w), static_cast<u32>(h)};
+					std::fwrite(wh, 4, 2, f);
+					for (int y = 0; y < h; y++)
+						std::fwrite(dl->GetMapPointer() + static_cast<size_t>(y) * dl->GetMapPitch(), 4, w, f);
+					std::fclose(f);
+				}
+				dl->Unmap();
+			}
+		}
+	}
 }
