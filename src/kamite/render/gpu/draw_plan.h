@@ -188,6 +188,7 @@ namespace kamite::gpu
 	private:
 		Settings m_set;
 		u64 m_sn = 1;
+		u64 m_lastZbuf = 0; // the last ZBUF a draw carried
 		u32 m_frame = 0;
 		std::array<TargetBook, 4> m_books{}; // picture, depth, shown, other
 		std::array<u32, 4> m_bookPage{};
