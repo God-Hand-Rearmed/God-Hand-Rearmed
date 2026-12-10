@@ -4,7 +4,8 @@
 // +0x214) or *<address>+<offset> (through the pointer there); frames in 30 FPS frames; field = a hex offset into the object,
 // @<address> or *<address>+<offset>, with :1 / :2 / :4 bytes (4 without), |= instead of = ors, value = hex, F<float>, gene or em<i> (an object's address). Settings among the fields: wait=<30 FPS frames
 // before the pokes, 4>, half=1 (poke before the frame's second update), ai=1 (the enemies think), pad=<DualShock buttons
-// held from the pokes on, active high, hex>, ly= / lx= (the left stick, hex, 80 = centre), mash=1 (pad down and up, two 30 FPS frames each), room=<hex>.<point> (the F2 room
+// held from the pokes on, active high, hex>, ly= / lx= (the left stick, hex, 80 = centre), mash=1 (pad down and up, two 30 FPS frames each), rolls=1 (the game's own random numbers from the pokes on, with the 60 FPS pairing:
+// the lab's fixed ones are the same every update), room=<hex>.<point> (the F2 room
 // jump first; the wait counts from the new room's first frame), task=<function>.<argument> (a free cTaskWork of the scenario runs it),
 // copy=<address> (the pokes and the log go to a copy of the object there, in free RAM: its own update never sees it), call=<function> (called
 // on the object once an update: a handler of a class no case holds), part=<n> (its part n is logged). KAMITE_LAB_OUT: one record an
@@ -50,7 +51,7 @@ namespace kamite::rate_lab
             int who = -1;
             uint32_t at = 0, vtable = 0, frames = 60, wait = 4, pad = 0, lx = 0x80, ly = 0x80, pointer = 0, offset = 0, task = 0, argument = 0, copy = 0, call = 0;
             int room = -1, point = 0, part = -1;
-            bool half = false, ai = false, mash = false;
+            bool half = false, ai = false, mash = false, rolls = false;
             std::vector<Poke> pokes;
         };
         std::vector<Trial> g_trials;
@@ -173,7 +174,7 @@ namespace kamite::rate_lab
                             continue;
                         const std::string key = field.substr(0, eq), set = field.substr(eq + 1);
                         const uint32_t hex = static_cast<uint32_t>(std::strtoul(set.c_str(), nullptr, 16));
-                        if (key == "wait" || key == "half" || key == "ai" || key == "mash" || key == "pad" || key == "lx" || key == "ly" || key == "room" ||
+                        if (key == "wait" || key == "half" || key == "ai" || key == "mash" || key == "rolls" || key == "pad" || key == "lx" || key == "ly" || key == "room" ||
                             key == "task" || key == "copy" || key == "call" || key == "part")
                         {
                             if (key == "wait")
@@ -186,6 +187,8 @@ namespace kamite::rate_lab
                                 (key == "copy" ? t.copy : t.call) = hex;
                             else if (key == "mash")
                                 t.mash = hex != 0u;
+                            else if (key == "rolls")
+                                t.rolls = hex != 0u;
                             else if (key == "ai")
                                 t.ai = hex != 0u;
                             else if (key == "task")
@@ -251,6 +254,8 @@ namespace kamite::rate_lab
         status[6] = static_cast<uint8_t>(t.lx), status[7] = static_cast<uint8_t>(t.ly);
     }
 
+    bool liveRolls() { return g_poked && g_at < g_trials.size() && g_trials[g_at].rolls; }
+
     uint32_t roll(uint32_t site, uint32_t object, bool real)
     {
         uint32_t h = site * 0x9E3779B1u ^ (static_cast<uint32_t>(g_at) + 1u) * 0x85EBCA77u ^ ++g_rolls[site ^ object * 31u] * 0xC2B2AE3Du;
@@ -294,15 +299,13 @@ namespace kamite::rate_lab
             // the counter moves before the update: the pokes land ahead of the 30 FPS frame's first (half=1: second) one
             if (g_since <= t.wait * k || (k > 1u && game::rate::tick(rdram) != t.half))
                 return Next::Continue;
-            if (t.room >= 0) // what is in the room: the objects' ids and vtables
+            if (t.room >= 0) // what is in the room: the live objects' ids and vtables (the object array [0x754C58]: +4 begin, +8 end)
             {
                 std::ostringstream ids;
-                for (uint32_t at = 0x500000u; at < 0x1FFE000u; at += 16u)
-                {
-                    const uint32_t vtable = rd32(rdram, at + 0x214u), id = rd32(rdram, at + 0x2FCu) >> 16, pos = rd32(rdram, at + 0xF0u);
-                    if (vtable >= 0x420000u && vtable < 0x42C000u && id >= 0x300u && id < 0x500u && pos >= 0x100000u && pos < 0x2000000u)
-                        ids << ' ' << std::hex << id << ':' << vtable;
-                }
+                const uint32_t array = rd32(rdram, 0x754C58u), begin = rd32(rdram, array + 4u), end = rd32(rdram, array + 8u);
+                for (uint32_t at = begin; at < end && at - begin < 0x4000u; at += 4u)
+                    if (const uint32_t obj = rd32(rdram, at); obj >= 0x100000u && obj < 0x2000000u)
+                        ids << ' ' << std::hex << (rd32(rdram, obj + 0x2FCu) >> 16) << ':' << rd32(rdram, obj + 0x214u) << '@' << obj;
                 KM_INFO(Game, "lab: room " << std::hex << t.room << " objects" << ids.str());
             }
             g_object = subject(rdram, t);

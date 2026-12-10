@@ -332,12 +332,29 @@ namespace kamite::game::objects
                 if (left <= 0)
                     phase(static_cast<uint8_t>(b.waitPhase + 2u));
             }
-            // cOmBreakSlide's phase 5 (hit, not broken): it slides and slows down, then it is whole again. Retail's lines: the move
-            // and the 0.9 have no frame-rate rule, only the timer has.
+            // cOmBreakSlide's phase 5 (hit, not broken): it slides and slows down, then it is whole again. At 30 retail's lines:
+            // pos += v, v *= 0.9 a frame. [fr] At k > 1 a decayed push (km_fps60_slide_push / km_fps60_root_t0_f0): v *= r =
+            // 0.9^(1/k) an update, the move v / (1 + r + .. + r^(k - 1)), so every tick is on the 30 FPS path (it slid twice
+            // as fast before: 0.87 m ahead after 5 frames; Dec 10, claude/suspicions-map.md).
             void slide(const Break &b)
             {
-                this->addXyz(obj().pos(), self + kSlideVel);
-                this->storeVec(self + kSlideVel, scaleXyz(this->loadVec(self + kSlideVel), 0.9f));
+                if (rate::k() == 1u)
+                {
+                    this->addXyz(obj().pos(), self + kSlideVel);
+                    this->storeVec(self + kSlideVel, scaleXyz(this->loadVec(self + kSlideVel), 0.9f));
+                }
+                else
+                {
+                    const float r = rate::root(0.9f), w = 1.0f / rate::geomSum(r);
+                    const uint32_t pos = obj().pos();
+                    alignas(16) float a[4], v[4];
+                    _mm_store_ps(a, this->loadVec(pos));
+                    _mm_store_ps(v, this->loadVec(self + kSlideVel));
+                    for (int i = 0; i < 3; ++i)
+                        a[i] += w * v[i];
+                    this->storeVec(pos, _mm_load_ps(a));
+                    this->storeVec(self + kSlideVel, scaleXyz(this->loadVec(self + kSlideVel), r));
+                }
                 if (countTimer(b.timer, b.wide, false) > 0) // [fr]
                     return;
                 obj().hp() = static_cast<int16_t>(obj().hpMax());
@@ -406,7 +423,10 @@ namespace kamite::game::objects
                         wait(b);
                 }
                 else if (slides && now == 1u)
-                    phase(2);
+                {
+                    if (!this->held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                        phase(2);
+                }
                 else if (slides && now == 5u)
                     slide(b);
                 else if (now == b.waitPhase)
@@ -414,7 +434,10 @@ namespace kamite::game::objects
                 else if (now == b.waitPhase + 1u)
                     fade(b);
                 else if (now == b.waitPhase + 2u)
-                    phase(b.nextMode, 0);
+                {
+                    if (!this->held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                        phase(b.nextMode, 0);
+                }
                 if (b.start == Start::Virtual)
                     flyCountedPieces(b.pieces);
                 else
@@ -483,7 +506,8 @@ namespace kamite::game::objects
                         pressStep(5, 0);
                     break;
                 case 5:
-                    phase(this->template field<uint8_t>(kPressNext));
+                    if (!this->held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                        phase(this->template field<uint8_t>(kPressNext));
                     break;
                 default:
                     break;

@@ -4,6 +4,15 @@ Newest first, one line per change; the code comments say how.
 
 ## December 10, 2026
 
+- 60 FPS: a turning gimmick's shudder when hit plays its sound at the 30 FPS pace (twice as often before).
+- 60 FPS: breakable props (breaking, vanishing, recovering from hits), the crusher, the four-part gate and the stage 2 crane's claw take each one-frame step on the same frame as at 30 FPS (half a frame early before; a break's end up to two frames early).
+- 60 FPS: the blade machine shakes its full time before it moves on (it stopped half a frame early).
+- 60 FPS: the gimmick that swings its arms down once its guard is broken waits its full time before the swing (half a frame early before).
+- 60 FPS: levers and the other gimmicks that turn when hit wait their full time before they turn (they turned half a frame early).
+- 60 FPS: the blade machine's shudder when hit swings as at 30 FPS (it swung twice as far or was left a little turned after each hit).
+- 60 FPS: the swinging "dora" prop, hit without breaking, slides at the 30 FPS speed (twice as fast before).
+- 60 FPS: the dog race's winnings count up at the 30 FPS pace (twice as fast before).
+- 60 FPS: the treasure chest prize that breaks apart by itself (one chest in ten) never broke.
 - The credits film started from the gallery fills a 16:9 screen too (it was 4:3).
 - The audio driver's per-frame work (stream data in and out, volume, pan and start/stop messages) now runs as the port's own code: about a quarter less work for the IOP, and the game reads the audio driver's replies at the same moment every run.
 - Internal: the port's frame list also carries the GS memory's uploads and the screen effects whole (dev replays only): what the new renderer will draw from.

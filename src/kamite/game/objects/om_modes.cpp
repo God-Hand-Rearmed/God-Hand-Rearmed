@@ -203,6 +203,8 @@ namespace kamite::game::objects
                 break;
             }
             case 3:
+                if (!tick(env)) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                    break;
                 self.mode() = 3;
                 self.phase() = 0;
                 self.step() = 0;

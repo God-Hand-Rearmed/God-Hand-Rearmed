@@ -992,6 +992,11 @@ address = "0x001EB490"
 hook = "km_fps60_dograce_cd_s1_10"
 flag = "fps60"
 replace = true
+[[patches.hooks]] # the results' state (lw v1,8(s1)): state 3 (the payout, 10 gold a call) once a 30 FPS frame, a menu press at once
+address = "0x001EB060"
+hook = "km_fps60_dograce_payout_gate"
+flag = "fps60"
+replace = true
 
 # Button-mash meter, eleven pl00 states (func_0010F720, 001162C0, 00116A88, 001179C8, 00118158, 00118690, 00118B68,
 # 001191A0, 00119750, 00119BF0, 0011FD10): each direction press (GameWork pressed & 0xF0) raises the level (+0x15B4)
@@ -1861,6 +1866,11 @@ address = "0x00177D28"
 hook = "km_fps60_om_cd_s2_d34_2"
 flag = "fps60"
 replace = true
+[[patches.hooks]] # func_0017AEB0 (cOl1b's shake) lh +0x606: 0 on the updates after the tick, the shake and its sound once a 30 FPS frame (Dec 10)
+address = "0x0017AEC4"
+hook = "km_fps60_tick_only_s0_606"
+flag = "fps60"
+replace = true
 [[patches.hooks]] # func_0017AEB0 lhu +0x606
 address = "0x0017AEDC"
 hook = "km_fps60_countdown"
@@ -1981,6 +1991,16 @@ replace = true
 [[patches.hooks]] # func_0018F858 lhu +0x650 (decrement in a delay slot: load-raise)
 address = "0x0018F9A8"
 hook = "km_fps60_om_cd_s1_650_2"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0018F858 phase 5 (a hit cOm10's slide): pos += v as a decayed push's share (the factor below)
+address = "0x0018FA0C"
+hook = "km_fps60_slide_push"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0018F858 phase 5: v *= 0.9 a frame as its k-th root an update (mfc1 t0,f0)
+address = "0x0018FA24"
+hook = "km_fps60_root_t0_f0"
 flag = "fps60"
 replace = true
 [[patches.hooks]] # func_0018F858 lhu +0x650
@@ -2265,6 +2285,21 @@ address = "0x001B4B28"
 hook = "km_fps60_om_cd_s1_960_2"
 flag = "fps60"
 replace = true
+[[patches.hooks]] # func_001B4460 (cOmb3's yaw shake) lw +0x63C: the end (count 0) waits for the tick after the count's last step (Dec 10)
+address = "0x001B44A8"
+hook = "km_fps60_cd_guard_a0_63c"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001B54E8 lh +0x644: the end (count 0) waits for the tick after the count's last step
+address = "0x001B550C"
+hook = "km_fps60_cd_guard_s0_644"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001B54E8 add.s f0,f0,f1: part 0's turn once a 30 FPS frame
+address = "0x001B557C"
+hook = "km_fps60_float_add_f0f1"
+flag = "fps60"
+replace = true
 [[patches.hooks]] # func_001B54E8 lhu +0x644
 address = "0x001B5588"
 hook = "km_fps60_countdown_self"
@@ -2411,11 +2446,6 @@ replace = true
 [[patches.hooks]] # func_00194558: copy of 0x194654 in a bnel delay slot
 address = "0x001945D8"
 hook = "km_fps60_om_cd_s0_af4"
-flag = "fps60"
-replace = true
-[[patches.hooks]] # cEm00_stepCountedPause: copy of 0x1be15c in a bgez delay slot
-address = "0x001BE144"
-hook = "km_fps60_countdown_self"
 flag = "fps60"
 replace = true
 [[patches.hooks]] # func_001BEBA0: copy of 0x1bf22c in a beql delay slot
@@ -5603,6 +5633,41 @@ address = "0x0017E618"
 hook = "km_fps60_cd_guard_neg_s1_602"
 flag = "fps60"
 replace = true
+[[patches.hooks]] # func_0017B0D8 (cOl1b) phase 1 lh +0x604: the wait's guard, as phase 3's (Dec 10)
+address = "0x0017B228"
+hook = "km_fps60_cd_guard_neg_s1_604"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0017B2E0 (cOl1b) phase 1 lh +0x604: the wait's guard, as phase 3's (Dec 10)
+address = "0x0017B444"
+hook = "km_fps60_cd_guard_neg_s1_604"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0017E2F8 (cOl22) phase 1 lh +0x602: the wait's guard, as phase 3's (Dec 10)
+address = "0x0017E3E4"
+hook = "km_fps60_cd_guard_neg_s1_602"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0017E4C8 (cOl22) phase 1 lh +0x602: the wait's guard, as phase 3's (Dec 10)
+address = "0x0017E5C8"
+hook = "km_fps60_cd_guard_neg_s1_602"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001A47F8 (cOm4f) phase 1 lh +0x79C: the wait's guard, as phase 3's (Dec 10)
+address = "0x001A48E8"
+hook = "km_fps60_cd_guard_neg_s1_79c"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001A49A8 (cOm4f) phase 1 lh +0x79C: the wait's guard, as phase 3's (Dec 10)
+address = "0x001A4AAC"
+hook = "km_fps60_cd_guard_neg_s1_79c"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001812B8 (cOl2c) phase 1 lh +0x608: the throw waits for the tick after the wait's last step (Dec 10)
+address = "0x00181320"
+hook = "km_fps60_cd_guard_neg_s1_608"
+flag = "fps60"
+replace = true
 [[patches.hooks]]
 address = "0x001A495C"
 hook = "km_fps60_cd_guard_neg_s1_79c"
@@ -7035,5 +7100,219 @@ replace = true
 [[patches.hooks]]
 address = "0x00218B28"
 hook = "km_fps60_cd_guard_s1_56a"
+flag = "fps60"
+replace = true
+
+# One-update phases (Dec 10, claude/suspicions-map.md: F1's kind): the state byte before the dispatch reads 0xFF on the updates
+# after the tick for a state that does its work and moves on in one update, so it runs on the tick as at 30 (frame_patches
+# onceOnTick). The 60 FPS reference of the object natives' `held()` lines.
+[[patches.hooks]] # func_00172850 cOmBreakColl (cOl0e) phases 3 / 6: the shatter, the release
+address = "0x00172888"
+hook = "km_fps60_once_s2_2f5_48"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00175F38 cOl12 phases 2 / 5: the shatter, the release
+address = "0x00175F74"
+hook = "km_fps60_once_s2_2f5_24"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001775C0 cOl13 phases 2 / 5: the shatter, the release
+address = "0x001775FC"
+hook = "km_fps60_once_s2_2f5_24"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00190D28 cOm11 phases 2 / 5: the shatter, the release
+address = "0x00190D64"
+hook = "km_fps60_once_s2_2f5_24"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001969D8 cOm22 phases 2 / 5: the shatter, the release
+address = "0x00196A14"
+hook = "km_fps60_once_s2_2f5_24"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00198000 cOm23 phases 2 / 5: the shatter, the release
+address = "0x0019803C"
+hook = "km_fps60_once_s2_2f5_24"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001A17C8 cOm46 phases 2 / 5: the shatter, the release
+address = "0x001A1804"
+hook = "km_fps60_once_s2_2f5_24"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001A2E88 cOm47 phases 2 / 5: the shatter, the release
+address = "0x001A2EB4"
+hook = "km_fps60_once_s2_2f5_24"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00189818 cOm07 phases 2 / 5: the shatter, the release
+address = "0x00189850"
+hook = "km_fps60_once_s2_2f5_24"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001BC748 cOmPartsBox phase 3: the release
+address = "0x001BC780"
+hook = "km_fps60_once_s2_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001881F0 break phase 3: to mode 3
+address = "0x0018822C"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0018AA60 break phase 3: to mode 3
+address = "0x0018AA9C"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0018F858 cOm10 phases 1 (the slide's start) / 4 (to mode 3)
+address = "0x0018F890"
+hook = "km_fps60_once_s1_2f5_12"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001A57A8 break phase 3: to mode 2
+address = "0x001A57E4"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001AF870 break phase 3: to mode 2
+address = "0x001AF8AC"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001B4A18 break phase 3: to mode 4
+address = "0x001B4A54"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001B5EA0 break phase 3: to mode 2
+address = "0x001B5EDC"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0019B580 break phase 3: to mode 3
+address = "0x0019B598"
+hook = "km_fps60_once_s0_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001BFD28 break phase 3: to mode 3
+address = "0x001BFD44"
+hook = "km_fps60_once_s0_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001C2DA0 break phase 3: to mode 3
+address = "0x001C2DD8"
+hook = "km_fps60_once_s2_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001BE198 cOme9's break phase 3: to mode 3
+address = "0x001BE1D4"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00195068 cOmBreakable_stepBreak phase 3: to mode 0
+address = "0x001950A4"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00194D10 the crusher's press step 5: the next phase
+address = "0x00194D24"
+hook = "km_fps60_once_s0_2f6_20"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00173EC0 om_modes break phase 3: to mode 3
+address = "0x00173EFC"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00174C88 om_modes break phase 3: to mode 3
+address = "0x00174CC4"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00179470 om_modes break phase 3: to mode 3
+address = "0x001794AC"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0017A1E0 om_modes break phase 3: to mode 3
+address = "0x0017A21C"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0017CAF0 om_modes break phase 3: to mode 3
+address = "0x0017CB2C"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00181CF8 om_modes break phase 3: to mode 3
+address = "0x00181D34"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00186E68 om_modes break phase 3: to mode 3
+address = "0x00186EA4"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0018B778 om_modes break phase 3: to mode 3
+address = "0x0018B7B4"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0018C580 om_modes break phase 3: to mode 3
+address = "0x0018C5BC"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0018D370 om_modes break phase 3: to mode 3
+address = "0x0018D3AC"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0018E128 om_modes break phase 3: to mode 3
+address = "0x0018E164"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001994A0 om_modes break phase 3: to mode 3
+address = "0x001994DC"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0019CA58 om_modes break phase 3: to mode 3
+address = "0x0019CA94"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0019F588 om_modes break phase 3: to mode 3
+address = "0x0019F5C4"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001A7A28 the four-part gate step 2
+address = "0x001A7A50"
+hook = "km_fps60_once_s1_2f6_04"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001812B8 cOl2c's throw phase 5: to mode 2
+address = "0x001812CC"
+hook = "km_fps60_once_s1_2f5_20"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001AA6C0 cOm59 phase 3: to mode 0
+address = "0x001AA6D8"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001B4460 cOmb3's yaw shake phase 2: to mode 2
+address = "0x001B4460"
+hook = "km_fps60_once_a0_2f5_04"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001BE068 cOme9's pause phase 3: to mode 2
+address = "0x001BE080"
+hook = "km_fps60_once_s0_2f5_08"
 flag = "fps60"
 replace = true

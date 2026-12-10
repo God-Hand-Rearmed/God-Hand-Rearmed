@@ -18,6 +18,7 @@ namespace kamite::rate_lab
     void pad(uint8_t *status);             // the trial's buttons and stick, over the neutral sample
     void loaded();                         // the state has loaded (again)
     uint32_t roll(uint32_t site, uint32_t object, bool real); // the same roll at both rates: by site, trial and its count in the update
+    bool liveRolls();                      // the trial has rolls=1: the game's own numbers (and the 60 FPS pairing), not roll()'s
 #else
     constexpr bool on() { return false; }
     enum class Next { Continue, Reload, Finish };
@@ -25,5 +26,6 @@ namespace kamite::rate_lab
     inline void pad(uint8_t *) {}
     inline void loaded() {}
     inline uint32_t roll(uint32_t, uint32_t, bool) { return 0u; }
+    constexpr bool liveRolls() { return false; }
 #endif
 }

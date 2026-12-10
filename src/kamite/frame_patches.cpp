@@ -1065,6 +1065,20 @@ namespace kamite
             a[1] += step.rise;
             ctx->vu0_vf[4] = _mm_load_ps(a);
         }
+        // A hit cOm10's slide (cOmBreakSlide phase 5, func_0018F858: pos += v at the vadd 0x18FA0C, v *= 0.9 through mfc1 t0,f0 at
+        // 0x18FA24, once a game frame with no rate: twice as fast at 60). With rockDamp's root on the factor, the move of an
+        // update is v / (1 + r + .. + r^(k - 1)), r = 0.9^(1/k): every tick on the 30 FPS path. The 60 FPS reference of
+        // om_breaks.cpp's native (Dec 10, claude/suspicions-map.md).
+        void slidePush(uint8_t *, R5900Context *ctx, PS2Runtime *) // vadd.xyz vf4,vf4,vf5 (0x18FA0C)
+        {
+            const float w = 1.0f / game::rate::geomSum(game::rate::root(0.9f));
+            alignas(16) float a[4], b[4];
+            _mm_store_ps(a, ctx->vu0_vf[4]);
+            _mm_store_ps(b, ctx->vu0_vf[5]);
+            for (int i = 0; i < 3; ++i)
+                a[i] += w * b[i];
+            ctx->vu0_vf[4] = _mm_load_ps(a);
+        }
         void rockDamp(uint8_t *, R5900Context *ctx, PS2Runtime *) // mfc1 t0,f0 (0x1B060C), t0 = d
         {
             const float s = game::rate::root(ctx->f[0]);
@@ -2654,6 +2668,52 @@ namespace kamite
             const bool gated = sub >= 0 && sub < 32 && ((Mask >> sub) & 1u) != 0u && trg == 0u && skipFrame(rdram);
             SET_GPR_S32(ctx, Dst, gated ? 0x7FFF : sub);
         }
+        // The same gate for a state word `lw Dst,Offset(Base)` before a jump table (the dog race's results, func_001EB030
+        // +0x8: state 3 pays the winnings out 10 gold a call and shows the count, so at 60 it ran out in half the time; Dec
+        // 10, claude/suspicions-map.md). A state in Mask reads 0x7FFF on the updates after the tick unless a menu command
+        // is down (the press that pays the rest at once is never lost); the 60 FPS reference of arena.cpp's native.
+        template <int Base, uint32_t Offset, int Dst, uint32_t Mask>
+        void stateTickGate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            uint32_t state = 0;
+            std::memcpy(&state, rdram + ((GPR_U32(ctx, Base) + Offset) & PS2_RAM_MASK), sizeof(state));
+            uint64_t trg = 0;
+            std::memcpy(&trg, &ram8(rdram, game::GameWork::address(game::GameWork::kTrg)), sizeof(trg));
+            const bool gated = state < 32u && ((Mask >> state) & 1u) != 0u && trg == 0u && skipFrame(rdram);
+            SET_GPR_U32(ctx, Dst, gated ? 0x7FFFu : state);
+        }
+
+        // A countdown's signed test `l[h|b] Dst,Offset(Base)` (`if (n == 0) return`) that reads 0 on the updates after the tick, so
+        // the whole function runs once a 30 FPS frame: cOl1b's shake (func_0017AEB0, +0x606), whose SeCall played twice a 30
+        // FPS frame at 60 (Dec 10, claude/suspicions-map.md). The 60 FPS reference of om_ticks.cpp's native.
+        template <int Base, uint32_t Offset, int Dst, int Bytes>
+        void tickOnlyLoad(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            int32_t value = 0;
+            if constexpr (Bytes == 2)
+            {
+                int16_t v = 0;
+                std::memcpy(&v, rdram + ((GPR_U32(ctx, Base) + Offset) & PS2_RAM_MASK), 2);
+                value = v;
+            }
+            else
+                std::memcpy(&value, rdram + ((GPR_U32(ctx, Base) + Offset) & PS2_RAM_MASK), 4);
+            SET_GPR_S32(ctx, Dst, skipFrame(rdram) ? 0 : value);
+        }
+
+        // A one-update phase (F1's kind, Dec 10: claude/suspicions-map.md): a state that does its work and moves on in one
+        // update (a break's shatter, its release, a hit's last step back to mode 0) ran on the second half of the 30 FPS frame
+        // whose tick entered it, so what followed came half a 30 FPS frame early, every such phase adding to it (a break's
+        // release 1.5 frames early). The state byte's `lbu Dst,Offset(Base)` before the dispatch reads 0xFF (out of range:
+        // the switch is skipped, the code after it, the debris' moves, still runs) for a state in Mask on the updates after the
+        // tick: the phase waits for the next tick, as at 30. The 60 FPS reference of the object natives' `held()` lines.
+        template <int Base, uint32_t Offset, int Dst, uint32_t Mask>
+        void onceOnTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            const uint8_t state = ram8(rdram, (GPR_U32(ctx, Base) + Offset) & PS2_RAM_MASK);
+            const bool gated = state < 32u && ((Mask >> state) & 1u) != 0u && skipFrame(rdram);
+            SET_GPR_U32(ctx, Dst, gated ? 0xFFu : state);
+        }
 
         // The 1 -> 0 step (Nov 7 census of the 472 countdown hooks, claude/countdown-step.md): the frame-rate module's
         // since Dec 6 (kamite/game/countdown_notes.h, batch C: natives read it too); these are its hooks.
@@ -2666,7 +2726,7 @@ namespace kamite
             std::memcpy(&value, rdram + addr, Bytes);
             SET_GPR_U32(ctx, Dst, game::rate::countdown::load(value, addr, gameFrames(rdram), skipFrame(rdram), true));
         }
-        // A signed load (lh / lb) that only tests a countdown whose decrement is hooked separately (`lh v0; beqz v0;
+        // A signed load (lw / lh / lb) that only tests a countdown whose decrement is hooked separately (`lh v0; beqz v0;
         // lhu v1; addiu v0,v1,-1`): Threshold 1 for beqz / blez / bgtz guards, 0 for bgez (`if (n < 0) act; n--`).
         // On the second half after the tick stepped it from the threshold, the guard sees the threshold again.
         template <int Base, uint32_t Offset, int Dst, int Bytes, int Threshold>
@@ -2674,7 +2734,9 @@ namespace kamite
         {
             const uint32_t addr = (GPR_U32(ctx, Base) + Offset) & PS2_RAM_MASK;
             int32_t value = 0;
-            if constexpr (Bytes == 2)
+            if constexpr (Bytes == 4)
+                std::memcpy(&value, rdram + addr, 4);
+            else if constexpr (Bytes == 2)
             {
                 int16_t v = 0;
                 std::memcpy(&v, rdram + addr, 2);
@@ -2894,6 +2956,19 @@ namespace kamite
         // The casino's Chihuahua race (main ELF): each dog's start delay and the race's waits.
         ps2xRegisterHostHook("km_fps60_dograce_cd_s0_c", &countdownLoadExact<16, 0xCu, 2, 4>);
         ps2xRegisterHostHook("km_fps60_dograce_cd_s1_10", &countdownLoadExact<17, 0x10u, 2, 4>);
+        ps2xRegisterHostHook("km_fps60_dograce_payout_gate", &stateTickGate<17, 0x8u, 3, 0x8u>); // the results' payout: lw v1,8(s1)
+        ps2xRegisterHostHook("km_fps60_tick_only_s0_606", &tickOnlyLoad<16, 0x606u, 2, 2>); // cOl1b's shake: lh v0,0x606(s0) at 0x17AEC4
+        // the one-update phases (onceOnTick): lbu v1 of +0x2F5 (phase) / +0x2F6 (step), the states in the mask wait for the tick
+        ps2xRegisterHostHook("km_fps60_once_s2_2f5_48", &onceOnTick<18, 0x2F5u, 3, 0x48u>);
+        ps2xRegisterHostHook("km_fps60_once_s2_2f5_24", &onceOnTick<18, 0x2F5u, 3, 0x24u>);
+        ps2xRegisterHostHook("km_fps60_once_s2_2f5_08", &onceOnTick<18, 0x2F5u, 3, 0x8u>);
+        ps2xRegisterHostHook("km_fps60_once_s1_2f5_08", &onceOnTick<17, 0x2F5u, 3, 0x8u>);
+        ps2xRegisterHostHook("km_fps60_once_s1_2f5_12", &onceOnTick<17, 0x2F5u, 3, 0x12u>);
+        ps2xRegisterHostHook("km_fps60_once_s0_2f5_08", &onceOnTick<16, 0x2F5u, 3, 0x8u>);
+        ps2xRegisterHostHook("km_fps60_once_s0_2f6_20", &onceOnTick<16, 0x2F6u, 3, 0x20u>);
+        ps2xRegisterHostHook("km_fps60_once_s1_2f6_04", &onceOnTick<17, 0x2F6u, 3, 0x4u>);
+        ps2xRegisterHostHook("km_fps60_once_s1_2f5_20", &onceOnTick<17, 0x2F5u, 3, 0x20u>);
+        ps2xRegisterHostHook("km_fps60_once_a0_2f5_04", &onceOnTick<4, 0x2F5u, 3, 0x4u>);
         ps2xRegisterHostHook("km_fps60_r505_cd_s2_0", &countdownLoadAll<18, 0x0u>); // raised at 0 too
         ps2xRegisterHostHook("km_fps60_r501_cd_s1_18", &countdownLoadExact<17, 0x18u, 2, 4>);
         ps2xRegisterHostHook("km_fps60_r501_cd_s0_70", &countdownLoadExact<16, 0x70u, 2, 4>);
@@ -2984,6 +3059,8 @@ namespace kamite
         ps2xRegisterHostHook("km_fps60_om5c_spin", &floatLoadPerUpdate<12, 2, -0x7FE8>);
         ps2xRegisterHostHook("km_fps60_rock_move", &rockMove);
         ps2xRegisterHostHook("km_fps60_rock_damp", &rockDamp);
+        ps2xRegisterHostHook("km_fps60_slide_push", &slidePush);
+        ps2xRegisterHostHook("km_fps60_root_t0_f0", &rockDamp); // mfc1 t0,f0 of a factor a frame: its k-th root
         ps2xRegisterHostHook("km_fps60_rock_gravity", &rockGravity);
         ps2xRegisterHostHook("km_fps60_countup_v1", &countupReg<3>);
         ps2xRegisterHostHook("km_fps60_r204_wait", &r204WaitStep);
@@ -3098,6 +3175,8 @@ namespace kamite
         ps2xRegisterHostHook("km_fps60_cd_guard_s0_568", &countdownGuard<16, 0x568u, 2, 2, 1>);
         ps2xRegisterHostHook("km_fps60_cd_guard_s1_56a", &countdownGuard<17, 0x56Au, 2, 2, 1>);
         ps2xRegisterHostHook("km_fps60_cd_guard_s0_56a", &countdownGuard<16, 0x56Au, 2, 2, 1>);
+        ps2xRegisterHostHook("km_fps60_cd_guard_s0_644", &countdownGuard<16, 0x644u, 2, 2, 1>); // the blade machine's hit jitter (0x1B550C)
+        ps2xRegisterHostHook("km_fps60_cd_guard_a0_63c", &countdownGuard<4, 0x63Cu, 2, 4, 1>); // the blade machine's yaw shake (lw 0x1B44A8)
         ps2xRegisterHostHook("km_fps60_cd_guard_s2_186c_b", &countdownGuard<18, 0x186Cu, 2, 1, 1>);
         ps2xRegisterHostHook("km_fps60_cd_guard_s1_616", &countdownGuard<17, 0x616u, 2, 2, 1>);
         ps2xRegisterHostHook("km_fps60_cd_guard_s0_984_v1", &countdownGuard<16, 0x984u, 3, 2, 1>);
@@ -3106,6 +3185,7 @@ namespace kamite
         ps2xRegisterHostHook("km_fps60_cd_guard_s2_602", &countdownGuard<18, 0x602u, 2, 2, 1>);
         ps2xRegisterHostHook("km_fps60_cd_guard_neg_s1_604", &countdownGuard<17, 0x604u, 2, 2, 0>);
         ps2xRegisterHostHook("km_fps60_cd_guard_neg_s1_602", &countdownGuard<17, 0x602u, 2, 2, 0>);
+        ps2xRegisterHostHook("km_fps60_cd_guard_neg_s1_608", &countdownGuard<17, 0x608u, 2, 2, 0>); // cOl2c's throw wait (0x181320)
         ps2xRegisterHostHook("km_fps60_cd_guard_neg_s1_79c", &countdownGuard<17, 0x79Cu, 2, 2, 0>);
         ps2xRegisterHostHook("km_fps60_cd_guard_neg_s2_568", &countdownGuard<18, 0x568u, 2, 2, 0>);
         ps2xRegisterHostHook("km_fps60_basin_arc", &basinArc);

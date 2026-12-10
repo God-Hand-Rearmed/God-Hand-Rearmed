@@ -256,7 +256,10 @@ namespace kamite::game::objects
             return h.leave();
         }
 
-        // func_0017AEB0: the first part's rot.x shakes by up to 2 degrees with a sound; any mode but 0 ends it.
+        // func_0017AEB0 (cOl1b's mode 0, a turning gimmick hit): the first part's rot.x shakes by up to 2 degrees with a sound;
+        // any mode but 0 ends it. [fr] Once a 30 FPS frame (km_fps60_tick_only_s0_606: the timer reads 0 on the other
+        // updates): at 60 it played its sound twice a 30 FPS frame (Dec 10, claude/suspicions-map.md). The jitter itself
+        // was right already: the roll pairing gives the second update the tick's number.
         template <class Env>
         bool shakePart(Env &env, R5900Context *ctx)
         {
@@ -266,7 +269,7 @@ namespace kamite::game::objects
                 return false;
             const auto timer = h.template field<int16_t>(kTimer);
             const auto rest = h.template field<float>(kRest);
-            if (timer == 0)
+            if (timer == 0 || h.held()) // [fr]
                 return h.leave();
             if (h.obj().mode() == 0u)
             {

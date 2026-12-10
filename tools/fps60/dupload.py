@@ -43,7 +43,16 @@ def main(elf, toml_path, funcs_path):
                 continue
             if b + 4 + (i.getProcessedImmediate() << 2) == a + 4 and word(b + 4) == w and b + 4 != a:
                 state = 'hooked' if b + 4 in hooked else 'MISSING'
-                missing += state == 'MISSING'
+                # The branch tests a value its load already raised (a load-raise hook just before it, e.g. 0x1BE13C): that
+                # load is the copy's rule, and a hook on the copy too would compensate twice (cEm00_stepCountedPause held
+                # its count at 60 for ever until Dec 10, claude/suspicions-map.md).
+                before = b - 4 in hooked and not hooked[b - 4]['hook'].startswith('km_fps60_cd_guard')
+                if before:
+                    ld = rabbitizer.Instruction(word(b - 4), vram=b - 4, category=rabbitizer.InstrCategory.R5900)
+                    before = ld.doesLoad() and ld.rt.value == i.rs.value
+                if before:
+                    state = 'TWICE (the load is raised)' if b + 4 in hooked else f'the load at 0x{b - 4:08X} is raised'
+                missing += state in ('MISSING', 'TWICE (the load is raised)')
                 print(f"0x{b + 4:08X} copy of 0x{a:08X} {h['hook']} {name} {i.getOpcodeName()} {state}")
     print(missing, 'missing')
 

@@ -197,7 +197,9 @@ namespace kamite::game::objects
                 [[fallthrough]];
             }
             case 1:
-                if (timer < 0)
+                // [fr] the guard phase 3 has (km_fps60_cd_guard_neg_*): the turn starts on the tick after the wait's last step, as
+                // at 30 (half a 30 FPS frame early before; Dec 10, claude/suspicions-map.md)
+                if (h.guardLoad(timer, 0, t.timer) < 0)
                 {
                     if (flap)
                         h.flatSound(t.startSe, t.startRa);
@@ -303,7 +305,7 @@ namespace kamite::game::objects
                 h.enterPhase(1);
                 [[fallthrough]];
             case 1:
-                if (wait < 0)
+                if (h.guardLoad(wait, 0, kArmWait) < 0) // [fr] km_fps60_cd_guard_neg_s1_608: the throw on the tick after the wait (Dec 10)
                 {
                     turnArm(1u, 10u, 2.0943952f, 0x181374u);
                     h.sound(2u, 0xDCu, h.part(1u), 0x1813BCu);
@@ -333,6 +335,8 @@ namespace kamite::game::objects
                 h.template f<uint8_t>(kThrown) = uint8_t{1};
                 return h.enterPhase(5);
             case 5:
+                if (h.held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                    return;
                 return h.enterMode(2);
             default:
                 return;
@@ -500,6 +504,8 @@ namespace kamite::game::objects
                     h.enterPhase(3);
                 return;
             case 3:
+                if (h.held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                    return;
                 return h.enterMode(0);
             default:
                 return;
@@ -594,8 +600,10 @@ namespace kamite::game::objects
             h.countDown(count); // [fr]
         }
 
-        // func_001B54E8: while flag 0x10 is up, part 0 turns 6 degrees one way and back; at 0 its colour is put back. The turn has no
-        // hook: it runs on every update, the count's parity once a 30 FPS frame.
+        // func_001B54E8 (cOmb3, the blade machine, hit): while flag 0x10 is up, part 0 turns 6 degrees one way and back; at 0 its
+        // colour is put back. [fr] The turn once a 30 FPS frame (km_fps60_float_add_f0f1) and the end on the tick after the
+        // count's last step (km_fps60_cd_guard_s0_644): at 60 the turn ran on every update with the count's parity of the frame,
+        // so a hit left the part turned -6 degrees or swung it 12 (Dec 10, claude/suspicions-map.md).
         template <class Env>
         void jitter(Om<Env> &h)
         {
@@ -603,14 +611,15 @@ namespace kamite::game::objects
             const auto left = h.template f<uint16_t>(0x644u);
             if ((flags & 0x10u) == 0u)
                 return;
-            if (left == 0u)
+            if (h.guardLoad(static_cast<int16_t>(static_cast<uint16_t>(left)), 1, 0x644u) == 0) // [fr]
             {
                 h.call(kMeshColor, 0x1B5530u, {h.s(), word(0u)}, {1.0f, 1.0f, 1.0f});
                 flags = flags & ~0x10u;
                 return;
             }
             const auto rotY = h.template mem<float>(h.part(0u) + 0x104u);
-            rotY = fadd(rotY, (left & 1u) != 0u ? -0.10471976f : 0.10471976f);
+            if (!h.held()) // [fr]
+                rotY = fadd(rotY, (left & 1u) != 0u ? -0.10471976f : 0.10471976f);
             h.countDown(left); // [fr]
         }
 
@@ -632,15 +641,19 @@ namespace kamite::game::objects
                 obj.phase() = uint8_t{1};
                 [[fallthrough]];
             case 1:
-                if (left != 0u)
+                // [fr] the end on the tick after the count's last step (km_fps60_cd_guard_a0_63c; half a 30 FPS frame early before,
+                // Dec 10): the guarded count also gives the frame's yaw, as the original's andi in the beqz's delay slot
+                if (const uint32_t seen = static_cast<uint32_t>(h.guardLoad(static_cast<int32_t>(static_cast<uint32_t>(left)), 1, 0x63Cu)); seen != 0u)
                 {
-                    rotY = fadd(baseRotY, fmul((left & 1u) != 0u ? 1.0f : 0.0f, 0.06981317f));
+                    rotY = fadd(baseRotY, fmul((seen & 1u) != 0u ? 1.0f : 0.0f, 0.06981317f));
                     h.countDown(left); // [fr]
                 }
                 else
                     obj.phase() = uint8_t{2};
                 break;
             case 2:
+                if (h.held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                    break;
                 obj.mode() = uint8_t{2};
                 rotY = baseRotY;
                 obj.phase() = uint8_t{0};

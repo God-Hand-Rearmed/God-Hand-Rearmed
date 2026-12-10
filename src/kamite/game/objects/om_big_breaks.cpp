@@ -396,7 +396,10 @@ namespace kamite::game::objects
                         phase(fall + 1u);
                 }
                 else if (now == fall + 1u)
-                    shatter(fall + 2u);
+                {
+                    if (!this->held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                        shatter(fall + 2u);
+                }
                 else if (now == fall + 2u)
                 {
                     if (!this->timeUp())
@@ -409,7 +412,10 @@ namespace kamite::game::objects
                 else if (now == fall + 3u)
                     this->fade(fall + 4u);
                 else if (now == fall + 4u)
-                    this->setState(3, 0, 0, 0);
+                {
+                    if (!this->held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                        this->setState(3, 0, 0, 0);
+                }
             }
         };
 
@@ -514,7 +520,8 @@ namespace kamite::game::objects
                         phase(2u);
                     break;
                 case 2:
-                    shatter();
+                    if (!this->held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                        shatter();
                     break;
                 case 3:
                     if (this->timeUp())
@@ -533,7 +540,8 @@ namespace kamite::game::objects
                     this->fade(5u);
                     break;
                 case 5:
-                    this->setState(3, 0, 0, 0);
+                    if (!this->held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                        this->setState(3, 0, 0, 0);
                     break;
                 default:
                     break;
@@ -604,7 +612,8 @@ namespace kamite::game::objects
                     this->fade(3u);
                     break;
                 case 3:
-                    this->setState(3, 0, 0, 0);
+                    if (!this->held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                        this->setState(3, 0, 0, 0);
                     break;
                 default:
                     break;

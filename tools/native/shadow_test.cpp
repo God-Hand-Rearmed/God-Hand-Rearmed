@@ -8138,6 +8138,16 @@ namespace
         const uint64_t v = kamite::game::rate::oddHalf(rdram) && value != 0u ? value + 1u : value;
         std::memcpy(&ctx->r[2], &v, 8);
     }
+    // km_fps60_once_s1_2f5_08 (frame_patches.cpp onceOnTick<s1, 0x2F5, v1, 0x8>): the breaks' phase 3 (one update: to mode 3)
+    // waits for the tick (Dec 10, claude/suspicions-map.md): read as 0xFF on a second half.
+    void omOnceOnTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+    {
+        uint32_t base;
+        std::memcpy(&base, &ctx->r[17], 4);
+        const uint8_t phase = rdram[(base + 0x2F5u) & PS2_RAM_MASK];
+        const uint64_t v = kamite::game::rate::oddHalf(rdram) && phase == 3u ? 0xFFu : phase;
+        std::memcpy(&ctx->r[3], &v, 8);
+    }
     void setupOmModes(const NativeFunction &fn, Call &call, bool wild, uint32_t seg)
     {
         if (std::strcmp(fn.subsystem, "om_modes") != 0)
@@ -12139,6 +12149,7 @@ int main(int argc, char **argv)
     ps2xRegisterHostHook("km_fps60_effect_fade_a", &espFadeA);
     ps2xRegisterHostHook("km_fps60_countdown_self", &omCountdownSelf);
     ps2xRegisterHostHook("km_fps60_om_cd_s1_654_2", &omCountdownLoad); // the breaks' phase 2 (batch 2)
+    ps2xRegisterHostHook("km_fps60_once_s1_2f5_08", &omOnceOnTick); // the breaks' phase 3 (Dec 10)
     addGuestStubs();
     addEmStubs(); // batch A: cEmManage_Main's callees and fps60 hooks
     addDispatchStubs(); // batch B: the dispatchers' callees, the hold's repeats and the module's own hooks

@@ -412,6 +412,8 @@ namespace kamite::game::objects
                 break;
             }
             case 2:
+                if (h.held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
+                    break;
                 h.call(0x1A7F58u, 0x1A7B78u, {h.s()});
                 {
                     const uint32_t n = static_cast<uint32_t>(h.u8(kPhaseN)) + 1u;

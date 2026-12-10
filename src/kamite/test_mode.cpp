@@ -1995,7 +1995,7 @@ namespace kamite::test_mode
             return drawn;
         Run &run = g_run;
         if (run.phase == Run::Phase::Running && rate_lab::on())
-            return rate_lab::roll(site, object, real);
+            return rate_lab::liveRolls() ? drawn : rate_lab::roll(site, object, real);
         if (run.phase == Run::Phase::Running && !run.record)
         {
             g_rollUse = RollUse::Run;
