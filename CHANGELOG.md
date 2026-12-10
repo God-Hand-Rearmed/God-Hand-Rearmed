@@ -4,6 +4,7 @@ Newest first, one line per change; the code comments say how.
 
 ## December 10, 2026
 
+- The audio driver's sound output loop (handing the finished halves of the output buffer back and mixing the next) now runs as the port's own code: about a sixth less work for the IOP.
 - 60 FPS: a turning gimmick's shudder when hit plays its sound at the 30 FPS pace (twice as often before).
 - 60 FPS: breakable props (breaking, vanishing, recovering from hits), the crusher, the four-part gate and the stage 2 crane's claw take each one-frame step on the same frame as at 30 FPS (half a frame early before; a break's end up to two frames early).
 - 60 FPS: the blade machine shakes its full time before it moves on (it stopped half a frame early).

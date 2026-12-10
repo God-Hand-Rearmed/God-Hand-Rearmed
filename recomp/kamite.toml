@@ -2133,6 +2133,69 @@ address = "0x001097DC"
 hook = "km_trav_lift_end"
 flag = "sprint_traversal"
 
+# 60 FPS: the om_modes breaks' one-update phase 3 waits for the tick (onceOnTick, frame_patches.cpp; Dec 10,
+# claude/suspicions-map.md). Here, not in fps60_reference.toml: their natives are shadowed, so these originals run in play.
+[[patches.hooks]] # func_00174C88 om_modes break phase 3: to mode 3
+address = "0x00174CC4"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00179470 om_modes break phase 3: to mode 3
+address = "0x001794AC"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0017A1E0 om_modes break phase 3: to mode 3
+address = "0x0017A21C"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0017CAF0 om_modes break phase 3: to mode 3
+address = "0x0017CB2C"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00181CF8 om_modes break phase 3: to mode 3
+address = "0x00181D34"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_00186E68 om_modes break phase 3: to mode 3
+address = "0x00186EA4"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0018B778 om_modes break phase 3: to mode 3
+address = "0x0018B7B4"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0018D370 om_modes break phase 3: to mode 3
+address = "0x0018D3AC"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0018E128 om_modes break phase 3: to mode 3
+address = "0x0018E164"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_001994A0 om_modes break phase 3: to mode 3
+address = "0x001994DC"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0019CA58 om_modes break phase 3: to mode 3
+address = "0x0019CA94"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+[[patches.hooks]] # func_0019F588 om_modes break phase 3: to mode 3
+address = "0x0019F5C4"
+hook = "km_fps60_once_s1_2f5_08"
+flag = "fps60"
+replace = true
+
 # 60 FPS: the objects' frame countdowns (cOm classes and their base, 0x160000..0x1D0000 minus Door-kun's cOm5a,
 # whose constants are patched above; census Oct 30, claude/fps60-notes.md family 1). Seen: the window glass (cOmGlass
 # func_001BFD28: +0x604 = 30 frames whole, then 15 frames of fade) broke in half the time at 60. Generated like the
