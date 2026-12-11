@@ -160,6 +160,7 @@ namespace kamite::gpu
 			u64 vsyncs = 0, pictures = 0, no_picture = 0, transfers = 0, images = 0, palettes = 0, resets = 0, memories = 0;
 			u64 textures_made = 0, texture_bytes = 0, unsupported_textures = 0, merge_other = 0, pipelines_late = 0, unscales = 0, corrections = 0, from_memory = 0, fallbacks = 0;
 			u64 own_memory_clears = 0, own_memory_draws = 0, own_culled = 0, own_outside = 0; // OwnPacket's memory clears, ShowFromMemory
+			u64 vsync_ended = 0, vsync_kept = 0, vsync_outside = 0, vsync_merged = 0; // draws a vsync ended: kept past it as the GS (VsyncKeeps)
 			double ms_start = 0.0;
 			u64 ns_work = 0;
 		};
@@ -276,6 +277,12 @@ namespace kamite::gpu
 			Plan m_showPlan; // ShowFromMemory's
 			ps2x::gs::frame::ScreenRegs m_screenRegs{}; // the GS's registers before the screen op being run (magic 0: none came)
 			std::vector<Vertex> m_kicks;
+			// GSState::FlushDraw at VSYNC leaves the pending draw pending unless a shown display reads its frame: a draw the list
+			// ended at a vsync waits here (drawn before the next record that isn't a vsync: PD's frame then the GS's g_frame)
+			bool m_held = false;
+			State m_heldState{};
+			u8 m_heldPrograms = 0;
+			std::vector<Vertex> m_heldKicks;
 			Settings m_set;
 			u32 m_frame = 0; // vsyncs
 			u64 m_regs[16] = {};
@@ -318,6 +325,9 @@ namespace kamite::gpu
 			bool BetweenFrames(const NativeScreenOp& op);
 			void OwnPacket(const NativeScreenOp& op);
 			bool MemoryClear(const NativeScreenOp& op);
+			void MakeDraw(const State& st, u8 programs); // the list's draw in m_kicks
+			void DrawHeld();
+			bool VsyncKeeps(const u64* regs); // GSState::FlushDraw at VSYNC: the held draw stays pending (counted if not decided)
 			void ShowFromMemory(const NativeScreenOp& op);
 			void Effect(const NativeScreenOp& op);
 			void Movie(const NativeScreenOp& op, const u8* pixels, size_t size);
@@ -2211,17 +2221,22 @@ namespace kamite::gpu
 		}
 
 		// ---- the frame's end: PCSX2's GSRenderer::Merge for one circuit (a copy of its frame buffer), the digest ----
-		void Renderer::VSync(const u64* regs)
+		// GSvsync's PCRTCDisplays (PCRTCOffsets / PCRTCOverscan off, as K's settings): the video mode, the two displays' rectangles
+		struct Pcrtc
 		{
-			++m_n.vsyncs;
-			std::memcpy(m_regs, regs, sizeof(m_regs));
-			const u64 pmode = regs[0];
-			const u32 f = m_frame++;
-			if (m_pic.size() <= f)
-				m_pic.resize(f + 1, {0u, 0u, 0u, 0u});
-			// GSvsync's PCRTCDisplays (PCRTCOffsets / PCRTCOverscan off, as K's settings): the video mode, the two displays' rectangles
-			const u64 smode1 = regs[1], smode2 = regs[2], syncv = regs[6], bgcolor = regs[14];
-			static constexpr int kOffsets[6][2] = {{640, 224}, {640, 256}, {640, 480}, {720, 480}, {1280, 720}, {1920, 540}};
+			int vm = 0;
+			bool interlaced = false, toggling = false, unknown_mode = false;
+			struct Display
+			{
+				bool enabled;
+				u32 fbp, fbw, psm;
+				int fb[4], disp[4];
+				int dbx, dby; // DISPFB's DBX / DBY (CalculateFramebufferOffset)
+			} dsp[2];
+		};
+		static Pcrtc PcrtcOf(const u64* regs)
+		{
+			const u64 pmode = regs[0], smode1 = regs[1], smode2 = regs[2], syncv = regs[6];
 			static constexpr int kDividers[6][2] = {{3, 0}, {3, 0}, {1, 0}, {1, 0}, {0, 0}, {0, 0}};
 			const u32 cmod = Bits(smode1, 13, 2), lc = Bits(smode1, 3, 7);
 			const bool smode_int = Bits(smode2, 0, 1) != 0, ffmd = Bits(smode2, 1, 1) != 0;
@@ -2230,21 +2245,16 @@ namespace kamite::gpu
 				vm = smode_int && lc == 22 ? 5 : !smode_int && lc == 22 ? 4 : !smode_int && lc == 32 ? 3 : 2;
 			else
 				vm = cmod == 2 ? 0 : cmod == 3 ? 1 : 0; // (Unknown: PCSX2 indexes -1; counted)
-			if (cmod == 1)
-				++m_n.merge_other;
 			const bool analogue = vm == 0 || vm == 1 || vm == 5;
 			const bool really_interlaced = (syncv & 1u) && cmod != 0;
 			const bool interlaced = smode_int && analogue, toggling = really_interlaced && analogue;
-			struct Display
-			{
-				bool enabled;
-				u32 fbp, fbw, psm;
-				int fb[4], disp[4];
-			} dsp[2];
+			Pcrtc c{};
+			c.vm = vm, c.interlaced = interlaced, c.toggling = toggling, c.unknown_mode = cmod == 1;
+			Pcrtc::Display* const dsp = c.dsp;
 			for (int i = 0; i < 2; i++)
 			{
 				const u64 dispfb = regs[7 + 2 * i], display = regs[8 + 2 * i];
-				Display& d = dsp[i];
+				Pcrtc::Display& d = dsp[i];
 				d.enabled = ((pmode >> i) & 1u) != 0;
 				d.fbp = Bits(dispfb, 0, 9), d.fbw = Bits(dispfb, 9, 6), d.psm = Bits(dispfb, 15, 5);
 				const u32 dw = Bits(display, 32, 12) + 1, dh = Bits(display, 44, 11) + 1, magh = Bits(display, 23, 4) + 1, magv = Bits(display, 27, 2) + 1;
@@ -2260,7 +2270,97 @@ namespace kamite::gpu
 				const int fbh = ffmd && interlaced ? (rh + 1) >> 1 : rh;
 				d.fb[0] = 0, d.fb[1] = 0, d.fb[2] = rw, d.fb[3] = fbh;
 				d.disp[0] = 0, d.disp[1] = 0, d.disp[2] = w, d.disp[3] = h;
+				d.dbx = static_cast<int>(Bits(dispfb, 32, 11)), d.dby = static_cast<int>(Bits(dispfb, 43, 11));
 			}
+			return c;
+		}
+
+		// GSState::FlushDraw at VSYNC (GSvsync's Flush, after compat/Bridge.cpp's Vsync raised g_frame): the pending draw is flushed
+		// only if a display GSvsync just set up (PCRTCDisplays: PcrtcOf, then CalculateFramebufferOffset) reads blocks of its frame
+		// (GSLocalMemory::GetStart / GetEndBlockAddress over temp_draw_rect); else it stays pending, flushed after the vsync by the
+		// next state change, transfer, palette load, screen op or reset. temp_draw_rect: the GS's kept primitives' union inside
+		// the scissor, never raised by B's takes (zero after a flush). Kept here only where every such rectangle keeps it (the
+		// frame's first block past every enabled display's last one, no wrap); false for the rest (the caller counts them)
+		bool Renderer::VsyncKeeps(const u64* regs)
+		{
+			// GSLocalMemory's block numbers (GSOffset::BNHelper; the block swizzles of GSTables.cpp) of the display formats
+			static constexpr u8 kBlock32[4][8] = {{0, 1, 4, 5, 16, 17, 20, 21}, {2, 3, 6, 7, 18, 19, 22, 23},
+				{8, 9, 12, 13, 24, 25, 28, 29}, {10, 11, 14, 15, 26, 27, 30, 31}};
+			static constexpr u8 kBlock16[8][4] = {{0, 2, 8, 10}, {1, 3, 9, 11}, {4, 6, 12, 14}, {5, 7, 13, 15},
+				{16, 18, 24, 26}, {17, 19, 25, 27}, {20, 22, 28, 30}, {21, 23, 29, 31}};
+			static constexpr u8 kBlock16S[8][4] = {{0, 2, 16, 18}, {1, 3, 17, 19}, {8, 10, 24, 26}, {9, 11, 25, 27},
+				{4, 6, 20, 22}, {5, 7, 21, 23}, {12, 14, 28, 30}, {13, 15, 29, 31}};
+			const Pcrtc pc = PcrtcOf(regs);
+			const Pcrtc::Display* const d = pc.dsp;
+			// CalculateFramebufferOffset's anti-blur (PCRTCAntiBlur on) moves a rectangle only when both circuits read one buffer
+			// (CheckSameSource): not modelled
+			if (d[0].enabled && d[1].enabled && d[0].fbp == d[1].fbp && d[0].fbw == d[1].fbw)
+				return false;
+			const u64 frame = m_heldState.frame;
+			const int bp = static_cast<int>(Bits(frame, 0, 9)) << 5, bw = static_cast<int>(Bits(frame, 16, 6));
+			const u32 fpsm = Bits(frame, 24, 6);
+			int page_y; // the frame format's page height, 32 or 64
+			if (fpsm == 0x00 || fpsm == 0x01 || fpsm == 0x30 || fpsm == 0x31)
+				page_y = 32;
+			else if (fpsm == 0x02 || fpsm == 0x0A || fpsm == 0x32 || fpsm == 0x3A)
+				page_y = 64;
+			else
+				return false;
+			// the largest first block any rectangle can give (x <= SCAX1, y <= SCAY1: the kept primitives meet scissor.cull)
+			const u64 sc = m_heldState.scissor;
+			const int max_x = static_cast<int>(Bits(sc, 16, 11)), max_y = static_cast<int>(Bits(sc, 48, 11));
+			if (bp + ((max_y >> (page_y == 32 ? 0 : 1)) & ~0x1f) * bw + ((max_x >> 1) & ~0x1f) + 31 >= 16384)
+				return false;
+			for (int i = 0; i < 2; i++)
+			{
+				if (!d[i].enabled)
+					continue;
+				int x = d[i].dbx, y = d[i].dby;
+				if (x + d[i].disp[2] > 2048)
+					x -= 2048;
+				if (y + d[i].disp[3] > 2048)
+					y -= 2048;
+				const int z = d[i].fb[2] + x, w = d[i].fb[3] + y; // framebufferRect's right / bottom
+				const int ex = z - 1, ey = w - 1, dbp = static_cast<int>(d[i].fbp) << 5, dbw = static_cast<int>(d[i].fbw);
+				u32 end;
+				bool aligned;
+				if (d[i].psm == 0x00 || d[i].psm == 0x01)
+				{
+					end = static_cast<u32>(dbp + (ey & ~0x1f) * dbw + ((ex >> 1) & ~0x1f) + kBlock32[(ey >> 3) & 3][(ex >> 3) & 7]) % 16384u;
+					aligned = (z & 63) == 0 && (w & 31) == 0;
+				}
+				else if (d[i].psm == 0x02 || d[i].psm == 0x0A)
+				{
+					const u8 b = d[i].psm == 0x02 ? kBlock16[(ey >> 3) & 7][(ex >> 4) & 3] : kBlock16S[(ey >> 3) & 7][(ex >> 4) & 3];
+					end = static_cast<u32>(dbp + ((ey >> 1) & ~0x1f) * dbw + ((ex >> 1) & ~0x1f) + b) % 16384u;
+					aligned = (z & 63) == 0 && (w & 63) == 0;
+				}
+				else
+					return false;
+				if (aligned)
+					end = ((end + 31u) & ~31u) - 1u;
+				if (end >= static_cast<u32>(bp))
+					return false;
+			}
+			return true;
+		}
+
+		void Renderer::VSync(const u64* regs)
+		{
+			++m_n.vsyncs;
+			std::memcpy(m_regs, regs, sizeof(m_regs));
+			const u64 pmode = regs[0];
+			const u32 f = m_frame++;
+			if (m_pic.size() <= f)
+				m_pic.resize(f + 1, {0u, 0u, 0u, 0u});
+			const u64 bgcolor = regs[14];
+			static constexpr int kOffsets[6][2] = {{640, 224}, {640, 256}, {640, 480}, {720, 480}, {1280, 720}, {1920, 540}};
+			const Pcrtc pc = PcrtcOf(regs);
+			if (pc.unknown_mode)
+				++m_n.merge_other;
+			const int vm = pc.vm;
+			const bool interlaced = pc.interlaced, toggling = pc.toggling;
+			const Pcrtc::Display* const dsp = pc.dsp;
 			int fw, fh;
 			if (!dsp[0].enabled && !dsp[1].enabled)
 				fw = kOffsets[vm][0], fh = kOffsets[vm][1] << ((interlaced || toggling) ? 1 : 0);
@@ -2272,7 +2372,7 @@ namespace kamite::gpu
 			}
 			else
 			{
-				const Display& d = dsp[dsp[0].enabled ? 0 : 1];
+				const Pcrtc::Display& d = dsp[dsp[0].enabled ? 0 : 1];
 				fw = d.disp[2] - d.disp[0], fh = d.disp[3] - d.disp[1];
 			}
 			// GSRenderer::Merge: which circuits it reads (one alone here: PCRTCSameSrc is false)
@@ -2284,7 +2384,7 @@ namespace kamite::gpu
 			Target* tex[2] = {};
 			for (int i = 0; i < 2; i++)
 			{
-				const Display& d = dsp[i];
+				const Pcrtc::Display& d = dsp[i];
 				if (!(i == 0 ? use_rc1 : use_rc2) || d.fb[2] <= d.fb[0] || d.fb[3] <= d.fb[1] || d.fbw == 0)
 					continue;
 				Target* t = FindTarget(d.fbp << 5, false);
@@ -2345,7 +2445,7 @@ namespace kamite::gpu
 			const float sc = m_set.scale;
 			if (tex[1] && !slbg)
 			{
-				const Display& d = dsp[1];
+				const Pcrtc::Display& d = dsp[1];
 				CopyRect(tex[1]->tex, m_output, static_cast<int>(static_cast<float>(d.fb[0]) * sc), static_cast<int>(static_cast<float>(d.fb[1]) * sc),
 					std::min(static_cast<int>(static_cast<float>(d.fb[2]) * sc), tex[1]->w), std::min(static_cast<int>(static_cast<float>(d.fb[3]) * sc), tex[1]->h),
 					static_cast<int>(static_cast<float>(d.disp[0]) * sc), static_cast<int>(static_cast<float>(d.disp[1]) * sc));
@@ -2457,6 +2557,46 @@ namespace kamite::gpu
 			}
 		}
 
+		void Renderer::MakeDraw(const State& st, u8 programs)
+		{
+			const Gap gap = m_planner.Make(st, m_kicks.data(), static_cast<u32>(m_kicks.size()), programs, &Renderer::TexQuery, this, m_plan);
+			if (gap == G_NONE)
+			{
+				Draw(m_plan);
+				if (Traced())
+					Trace(m_plan);
+			}
+			else
+			{
+				if (Traced())
+				{
+					// the kicks' pixel bounds (XY less XYOFFSET, in pixels): where to put a pixel trace
+					int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
+					for (const Vertex& k : m_kicks)
+					{
+						const int x = (static_cast<int>(k.x) - static_cast<int>(st.xyoffset & 0xFFFFu)) >> 4;
+						const int y = (static_cast<int>(k.y) - static_cast<int>((st.xyoffset >> 32) & 0xFFFFu)) >> 4;
+						x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+					}
+					std::fprintf(stderr, "[gpu] frame %u: a draw not drawn: %s (frame %llx zbuf %llx; pixels %d,%d-%d,%d)\n", m_frame, kGapNames[gap],
+						static_cast<unsigned long long>(st.frame), static_cast<unsigned long long>(st.zbuf), x0, y0, x1, y1);
+					if (gap == G_TFX || gap == G_ALPHA_OVER)
+						for (const Vertex& k : m_kicks)
+							std::fprintf(stderr, "[gpu]   kick %.4f,%.4f rgba %08x flags %02x\n", (static_cast<int>(k.x) - static_cast<int>(st.xyoffset & 0xFFFFu)) / 16.0,
+								(static_cast<int>(k.y) - static_cast<int>((st.xyoffset >> 32) & 0xFFFFu)) / 16.0, k.rgba, k.pad[0]);
+				}
+				if (gap != G_NOTHING && m_gapSeen[gap].size() < 3)
+					m_gapSeen[gap].push_back({m_frame, programs, st});
+			}
+		}
+
+		void Renderer::DrawHeld()
+		{
+			m_held = false;
+			m_kicks.swap(m_heldKicks);
+			MakeDraw(m_heldState, m_heldPrograms);
+		}
+
 		// ---- the records ----
 		void Renderer::Records(const u8* p, size_t n)
 		{
@@ -2466,6 +2606,8 @@ namespace kamite::gpu
 			{
 				const u8 kind = *p++;
 				++m_n.records;
+				if (m_held && kind != K_DRAW && kind != K_VSYNC)
+					DrawHeld(); // GSState's flush of its pending draw (the list ended it here: transfer, palette, screen op, reset)
 				switch (kind)
 				{
 					case K_DRAW:
@@ -2473,7 +2615,7 @@ namespace kamite::gpu
 						State st;
 						std::memcpy(&st, p, sizeof(st));
 						p += sizeof(st);
-						const u8 cls = p[0], programs = p[1];
+						const u8 cls = p[0], programs = p[1], ended = p[2];
 						p += 4;
 						u32 nv, ni;
 						std::memcpy(&nv, p, 4);
@@ -2485,37 +2627,24 @@ namespace kamite::gpu
 						(void)cls;
 						if (ni != 0)
 							break; // step 2's list (no kicks): not drawn
+						if (m_held)
+						{
+							if (st.sameDraw(m_heldState))
+								++m_n.vsync_merged; // the GS would have joined them (one draw): outside the model
+							DrawHeld();
+						}
 						m_kicks.resize(nv);
 						std::memcpy(m_kicks.data(), v, static_cast<size_t>(nv) * sizeof(Vertex));
-						const Gap gap = m_planner.Make(st, m_kicks.data(), nv, programs, &Renderer::TexQuery, this, m_plan);
-						if (gap == G_NONE)
+						if (ended == ps2x::gs::frame::kEndedVsync)
 						{
-							Draw(m_plan);
-							if (Traced())
-								Trace(m_plan);
+							++m_n.vsync_ended;
+							m_held = true;
+							m_heldState = st;
+							m_heldPrograms = programs;
+							m_heldKicks.swap(m_kicks);
+							break;
 						}
-						else
-						{
-							if (Traced())
-							{
-								// the kicks' pixel bounds (XY less XYOFFSET, in pixels): where to put a pixel trace
-								int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
-								for (const Vertex& k : m_kicks)
-								{
-									const int x = (static_cast<int>(k.x) - static_cast<int>(st.xyoffset & 0xFFFFu)) >> 4;
-									const int y = (static_cast<int>(k.y) - static_cast<int>((st.xyoffset >> 32) & 0xFFFFu)) >> 4;
-									x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
-								}
-								std::fprintf(stderr, "[gpu] frame %u: a draw not drawn: %s (frame %llx zbuf %llx; pixels %d,%d-%d,%d)\n", m_frame, kGapNames[gap],
-									static_cast<unsigned long long>(st.frame), static_cast<unsigned long long>(st.zbuf), x0, y0, x1, y1);
-								if (gap == G_TFX || gap == G_ALPHA_OVER)
-									for (const Vertex& k : m_kicks)
-										std::fprintf(stderr, "[gpu]   kick %.4f,%.4f rgba %08x flags %02x\n", (static_cast<int>(k.x) - static_cast<int>(st.xyoffset & 0xFFFFu)) / 16.0,
-											(static_cast<int>(k.y) - static_cast<int>((st.xyoffset >> 32) & 0xFFFFu)) / 16.0, k.rgba, k.pad[0]);
-							}
-							if (gap != G_NOTHING && m_gapSeen[gap].size() < 3)
-								m_gapSeen[gap].push_back({m_frame, programs, st});
-						}
+						MakeDraw(st, programs);
 						break;
 					}
 					case K_TRANSFER:
@@ -2567,6 +2696,16 @@ namespace kamite::gpu
 						u64 regs[16];
 						std::memcpy(regs, p, sizeof(regs));
 						p += sizeof(regs);
+						if (m_held)
+						{
+							if (VsyncKeeps(regs))
+								++m_n.vsync_kept;
+							else
+							{
+								++m_n.vsync_outside; // flushed by the GS or not decided here: drawn before the vsync, as the list has it
+								DrawHeld();
+							}
+						}
 						VSync(regs);
 						break;
 					}
@@ -2724,6 +2863,9 @@ namespace kamite::gpu
 					static_cast<unsigned long long>(m_n.resets),
 					m_n.vsyncs ? static_cast<double>(m_n.ns_work) / 1e6 / static_cast<double>(m_n.vsyncs) : 0.0);
 				std::fputs(m_planner.Report().c_str(), report);
+				std::fprintf(report, "gpu draws a vsync ended %llu: kept past it as the GS's pending draw %llu (outside the model %llu, joined by the GS %llu)\n",
+					static_cast<unsigned long long>(m_n.vsync_ended), static_cast<unsigned long long>(m_n.vsync_kept),
+					static_cast<unsigned long long>(m_n.vsync_outside), static_cast<unsigned long long>(m_n.vsync_merged));
 				// the first draws of each gap (dev: where the renderer's model ends; strip-list.md)
 				for (u32 g = 0; g < G_COUNT; g++)
 					for (const GapSeen& e : m_gapSeen[g])

@@ -19,10 +19,12 @@ namespace ps2x::gs::frame
     constexpr uint64_t kMagic = 0x3154534C4D52464Bull; // "KFRMLST1"
 
     // A record: its kind (one byte), then its body.
+    // why the list ended a draw (K_DRAW's byte after its programs): a draw the GS's FlushDraw may leave pending past a vsync
+    enum Ended : uint8_t { kEndedState, kEndedTransfer, kEndedPalette, kEndedScreen, kEndedVsync, kEndedReset, kEndedRead };
     enum Kind : uint8_t
     {
         K_DRAW = 1,  // State, u8 primitive class (0 point, 1 line, 2 triangle, 3 sprite), u8 programs (bit 1 << the native
-                     // program of each record in it, bit 0: a packet's vertices), u8 pad[2], u32 kicks, u32 0 (step 2's index
+                     // program of each record in it, bit 0: a packet's vertices), u8 why it ended (kEnded*), u8 pad, u32 kicks, u32 0 (step 2's index
                      // count, none since step 3), Vertex[kicks]: every vertex the GS's queue took, in order, its pad[0] the
                      // kKick* flags (the primitives follow from them as the GS's VertexKick makes them)
         K_TRANSFER,  // u64 BITBLTBUF, TRXPOS, TRXREG, u8 TRXDIR (0 upload, 1 download, 2 local copy, 3 off)

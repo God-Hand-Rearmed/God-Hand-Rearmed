@@ -29,7 +29,8 @@ namespace ps2x::gs::frame
         constexpr uint64_t kTex0NoCld = ~(7ull << 61);
         // TEX2 writes PSM, CBP, CPSM, CSM, CSA and CLD of TEX0
         constexpr uint64_t kTex2Bits = (0x3Full << 20) | (0x3FFFull << 37) | (0xFull << 51) | (1ull << 55) | (0x1Full << 56) | (7ull << 61);
-        enum Ended : uint8_t { E_STATE, E_TRANSFER, E_PALETTE, E_SCREEN, E_VSYNC, E_RESET, E_READ };
+        enum : uint8_t { E_STATE = kEndedState, E_TRANSFER = kEndedTransfer, E_PALETTE = kEndedPalette, E_SCREEN = kEndedScreen,
+                         E_VSYNC = kEndedVsync, E_RESET = kEndedReset, E_READ = kEndedRead };
 
         std::atomic<bool> g_on{false};
         std::atomic<Tap> g_tap{nullptr};
@@ -270,7 +271,7 @@ namespace ps2x::gs::frame
                 put(state);
                 put<uint8_t>(static_cast<uint8_t>(cls));
                 put<uint8_t>(programs);
-                const uint8_t pad[2] = {};
+                const uint8_t pad[2] = {why, 0u}; // why it ended (Ended; the renderer: one ended by a vsync may stay the GS's pending draw)
                 for (uint8_t b : pad)
                     put(b);
                 put<uint32_t>(static_cast<uint32_t>(vertices.size()));
