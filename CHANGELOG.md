@@ -4,6 +4,7 @@ Newest first, one line per change; the code comments say how.
 
 ## December 11, 2026
 
+- Mash Assistic: holding Circle now wins Azel's hold (the kick exchange); it couldn't even start it.
 - The audio driver's stream setup (starting and stopping a stream, the sound start-up calls) now runs as the port's own code: the game waits about a fifth as long when a stream starts or stops.
 - A few HUD and effect draws that still used the old renderer's rules now draw like the rest (no art from a neighbouring HUD picture bleeding in at the edges).
 

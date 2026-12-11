@@ -29,7 +29,35 @@ namespace ps2x::iop
         // where an import of a loaded module's export goes (the guest's own code, as an import stub's call reaches it): the
         // export's address, 0 = not exported (step 1b part 2: libsd's sceSdBlockTransStatus, to read the word it returns)
         [[nodiscard]] virtual uint32_t importTarget(const char *library, uint16_t ordinal) const = 0;
+        // Native audio step 2 (snddrv's worker): an SPU2 register read / write as the guest's own lhu / sh at that address
+        // does it (the IOP memory's SPU2 window: the SPU2 first catches up to the IOP clock); false = not an SPU2
+        // register (nothing done). The defaults serve hosts without an SPU2 (offline tests of other natives).
+        [[nodiscard]] virtual bool spu2Read16(uint32_t address, uint16_t &value)
+        {
+            (void)address;
+            value = 0u;
+            return false;
+        }
+        [[nodiscard]] virtual bool spu2Write16(uint32_t address, uint16_t value)
+        {
+            (void)address;
+            (void)value;
+            return false;
+        }
+        // a kernel semaphore's count (thsemap), -1 = no such semaphore
+        [[nodiscard]] virtual int32_t semaphoreCount(int32_t id) const
+        {
+            (void)id;
+            return -1;
+        }
     };
+
+    // The shadow's view of the guest's SPU2 register accesses (native audio step 2): every read / write through the IOP
+    // memory's SPU2 window, with the pc and the accessing CPU state (one per IOP thread / interrupt context) as the address
+    // of its registers (compare &NativeCall::gpr); nullptr = none.
+    using Spu2Observer = void (*)(uint32_t physical, uint16_t value, bool write, uint32_t pc, const void *cpu);
+    void setSpu2Observer(Spu2Observer observer);
+    [[nodiscard]] Spu2Observer spu2Observer();
 
     // The shadow's view of the guest's own sceSifSetDma: called for each transfer as its bytes are copied (IOP thread).
     using SifDmaObserver = void (*)(uint32_t source, uint32_t destination, const uint8_t *bytes, uint32_t size);

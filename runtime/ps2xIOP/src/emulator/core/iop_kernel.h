@@ -55,6 +55,12 @@ namespace ps2x::iop::detail
 
         [[nodiscard]] bool dispatchThreadImport(uint16_t ordinal, IopCpuState &cpu, uint64_t currentCycle);
         [[nodiscard]] bool dispatchSemaphoreImport(uint16_t ordinal, IopCpuState &cpu);
+        // a semaphore's count, -1 = no such semaphore (the natives' view, native audio step 2: read only)
+        [[nodiscard]] int semaphoreCount(int id) const
+        {
+            const auto it = m_semaphores.find(id);
+            return it == m_semaphores.end() ? -1 : it->second.current;
+        }
         [[nodiscard]] bool dispatchEventImport(uint16_t ordinal, IopCpuState &cpu);
 
         [[nodiscard]] int createInternalEventFlag(uint32_t attr, uint32_t option, uint32_t bits);

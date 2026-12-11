@@ -5,18 +5,18 @@
 
 #include "kamite/audio/cri_native.h"
 #include "kamite/audio/cri_layout.h"
+#include "kamite/audio/iop_guest.h"
+#include "kamite/audio/iop_report.h"
 
 #include "ps2x/iop/iop_native.h"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -57,180 +57,19 @@ namespace kamite::audio::cri_native
         constexpr uint32_t kListLimit = 1u << 16; // a ring's node list longer than this is a cycle (the guest would hang)
         constexpr uint32_t kLoopLimit = 1u << 16; // RCV convert iterations (the guest has no progress guard)
 
-        // A native that cannot finish as the module would: what it wrote is put back and the original runs.
-        struct Decline
-        {
-            const char *why;
-            uint32_t value;
-        };
-        [[noreturn]] void decline(const char *why, uint32_t value = 0u)
-        {
-            throw Decline{why, value};
-        }
-
-        // ---- IOP RAM with an undo journal: 128-byte pages saved at their first write ----
-        class Journal
-        {
-        public:
-            static constexpr uint32_t kPageBits = 7u, kPage = 1u << kPageBits, kMaxPages = 4096u; // 512 KB
-
-            void attach(uint8_t *ram, uint32_t size)
-            {
-                if (m_ram == ram && m_size == size)
-                    return;
-                m_ram = ram;
-                m_size = size;
-                m_marks.assign(size >> kPageBits, 0u);
-                m_pages.clear();
-                m_saved.resize(static_cast<size_t>(kMaxPages) * kPage);
-            }
-            void touch(uint32_t phys, uint32_t bytes) // phys + bytes <= size (checked by the caller); bytes > 0
-            {
-                for (uint32_t page = phys >> kPageBits, last = (phys + bytes - 1u) >> kPageBits; page <= last; ++page)
-                {
-                    if (m_marks[page])
-                        continue;
-                    if (m_pages.size() == kMaxPages)
-                        decline("journal full");
-                    m_marks[page] = 1u;
-                    std::memcpy(m_saved.data() + m_pages.size() * kPage, m_ram + (static_cast<size_t>(page) << kPageBits), kPage);
-                    m_pages.push_back(page);
-                }
-            }
-            void rollback() // each page was saved once, before its first write: the order does not matter
-            {
-                for (size_t i = 0; i < m_pages.size(); ++i)
-                    std::memcpy(m_ram + (static_cast<size_t>(m_pages[i]) << kPageBits), m_saved.data() + i * kPage, kPage);
-                clear();
-            }
-            void clear()
-            {
-                for (const uint32_t page : m_pages)
-                    m_marks[page] = 0u;
-                m_pages.clear();
-            }
-            [[nodiscard]] const std::vector<uint32_t> &pages() const { return m_pages; }
-
-        private:
-            uint8_t *m_ram = nullptr;
-            uint32_t m_size = 0u;
-            std::vector<uint8_t> m_marks;
-            std::vector<uint32_t> m_pages;
-            std::vector<uint8_t> m_saved;
-        };
-
-        class Mem
-        {
-        public:
-            Mem(uint8_t *ram, uint32_t size, Journal &journal) : m_ram(ram), m_size(size), m_journal(journal) {}
-
-            // IopMemory::physicalAddress; anything outside RAM (or unaligned: an address error on the R3000) declines
-            uint32_t phys(uint32_t address, uint32_t bytes) const
-            {
-                const uint32_t p = address & 0x1FFFFFFFu;
-                if (p > m_size || bytes > m_size - p)
-                    decline("outside IOP RAM", address);
-                return p;
-            }
-            uint32_t r32(uint32_t a) const
-            {
-                if (a & 3u)
-                    decline("unaligned word", a);
-                uint32_t v;
-                std::memcpy(&v, m_ram + phys(a, 4u), 4u);
-                return v;
-            }
-            uint32_t rs8(uint32_t a) const // lb: sign-extended
-            {
-                return static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(m_ram[phys(a, 1u)])));
-            }
-            uint32_t ru8(uint32_t a) const // lbu
-            {
-                return m_ram[phys(a, 1u)];
-            }
-            uint32_t r16(uint32_t a) const // lhu
-            {
-                if (a & 1u)
-                    decline("unaligned halfword", a);
-                uint16_t v;
-                std::memcpy(&v, m_ram + phys(a, 2u), 2u);
-                return v;
-            }
-            void w8(uint32_t a, uint32_t v)
-            {
-                const uint32_t p = phys(a, 1u);
-                m_journal.touch(p, 1u);
-                m_ram[p] = static_cast<uint8_t>(v);
-            }
-            void w16(uint32_t a, uint32_t v)
-            {
-                if (a & 1u)
-                    decline("unaligned halfword", a);
-                const uint32_t p = phys(a, 2u);
-                m_journal.touch(p, 2u);
-                const auto h = static_cast<uint16_t>(v);
-                std::memcpy(m_ram + p, &h, 2u);
-            }
-            void w32(uint32_t a, uint32_t v)
-            {
-                if (a & 3u)
-                    decline("unaligned word", a);
-                const uint32_t p = phys(a, 4u);
-                m_journal.touch(p, 4u);
-                std::memcpy(m_ram + p, &v, 4u);
-            }
-            // bulk access: the range checked once (align = the guest's access size)
-            const uint8_t *readSpan(uint32_t a, uint32_t bytes, uint32_t align) const
-            {
-                if (a & (align - 1u))
-                    decline("unaligned span", a);
-                return m_ram + phys(a, bytes);
-            }
-            uint8_t *writeSpan(uint32_t a, uint32_t bytes, uint32_t align)
-            {
-                if (a & (align - 1u))
-                    decline("unaligned span", a);
-                const uint32_t p = phys(a, bytes);
-                if (bytes != 0u)
-                    m_journal.touch(p, bytes);
-                return m_ram + p;
-            }
-            static bool overlap(uint32_t a, uint32_t an, uint32_t b, uint32_t bn)
-            {
-                const uint32_t pa = a & 0x1FFFFFFFu, pb = b & 0x1FFFFFFFu;
-                return an != 0u && bn != 0u && pa < pb + bn && pb < pa + an;
-            }
-
-        private:
-            uint8_t *m_ram;
-            uint32_t m_size;
-            Journal &m_journal;
-        };
-
-        inline int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
-        inline uint32_t u32(int32_t v) { return static_cast<uint32_t>(v); }
-        inline uint16_t load16(const uint8_t *p) { uint16_t v; std::memcpy(&v, p, 2u); return v; }
-        inline uint32_t load32(const uint8_t *p) { uint32_t v; std::memcpy(&v, p, 4u); return v; }
-        inline void store16(uint8_t *p, uint32_t v) { const auto h = static_cast<uint16_t>(v); std::memcpy(p, &h, 2u); }
-        inline void store32(uint8_t *p, uint32_t v) { std::memcpy(p, &v, 4u); }
-
-        // div's remainder (hi); the guest traps (break 7 / 6) where C++ is undefined
-        uint32_t remainder(uint32_t a, uint32_t b)
-        {
-            if (b == 0u)
-                decline("division by 0 (break 7)");
-            if (b == 0xFFFFFFFFu && a == 0x80000000u)
-                decline("division overflow (break 6)");
-            return u32(s32(a) % s32(b));
-        }
-        uint32_t quotient(uint32_t a, uint32_t b)
-        {
-            if (b == 0u)
-                decline("division by 0 (break 7)");
-            if (b == 0xFFFFFFFFu && a == 0x80000000u)
-                decline("division overflow (break 6)");
-            return u32(s32(a) / s32(b));
-        }
+        // guest memory, declines and the integer helpers (iop_guest.h)
+        using iop_guest::Decline;
+        using iop_guest::decline;
+        using iop_guest::Journal;
+        using iop_guest::load16;
+        using iop_guest::load32;
+        using iop_guest::Mem;
+        using iop_guest::quotient;
+        using iop_guest::remainder;
+        using iop_guest::s32;
+        using iop_guest::store16;
+        using iop_guest::store32;
+        using iop_guest::u32;
 
         struct Chunk // {addr, len}: the guest keeps these on its stack
         {
@@ -974,8 +813,7 @@ namespace kamite::audio::cri_native
             uint32_t buffer = 0u;         // the RPC server: its argument buffer (the reply)
         };
 
-        std::string g_output, g_header;
-        std::mutex g_mutex; // the stats: written on the IOP thread, read at exit
+        std::mutex &g_mutex = iop_report::lock(); // the stats: written on the IOP thread, read at exit (shared, iop_report.h)
         std::array<Site, 5> g_sites{{{"cri_rcv_pass", kRcvPass, Mode::Off, {}, {}, 0, 0, {}},
                                      {"cri_mixer", kMixer, Mode::Off, {}, {}, 0, 0, {}},
                                      {"cri_main_tick", kMainTick, Mode::Off, {}, {}, 0, 0, {}},
@@ -993,7 +831,6 @@ namespace kamite::audio::cri_native
         bool g_observing = false;
         std::vector<DmaCopy> g_observed;
         std::vector<int32_t> g_pageIndex; // page -> index into Pending::pages during a compare
-        std::chrono::steady_clock::time_point g_lastWrite;
 
         bool shadowing()
         {
@@ -1038,18 +875,9 @@ namespace kamite::audio::cri_native
             }
         }
 
-        void writeSummary()
+        // the shared summary's section (iop_report.h; the caller holds the lock)
+        void reportRows(std::FILE *f)
         {
-            if (g_output.empty() || !shadowing())
-                return;
-            g_lastWrite = std::chrono::steady_clock::now();
-            const std::string path = g_output + ".iopnative.txt", temp = path + ".tmp";
-            std::FILE *f = std::fopen(temp.c_str(), "wb");
-            if (!f)
-                return;
-            std::fprintf(f, "# GHR native shadow v1 %s\n", g_header.c_str());
-            std::fprintf(f, "# function address calls checked matched declined skipped early_exits mismatches (context ram "
-                            "cycles) saved worst_ulps\n");
             for (const Site &site : g_sites)
             {
                 if (site.mode != Mode::Shadow)
@@ -1061,6 +889,9 @@ namespace kamite::audio::cri_native
                              static_cast<unsigned long long>(s.skipped), static_cast<unsigned long long>(s.mismatches),
                              static_cast<unsigned long long>(s.mismatches));
             }
+        }
+        void reportNotes(std::FILE *f)
+        {
             std::fprintf(f, "# IOP natives (cri_adxi.irx, native audio steps 1a / 1b): addresses are module offsets; compared over "
                             "what the native wrote and the module image, less the %u bytes below the entry sp, the ADMA "
                             "interrupt's flags (+0x%X, 8 bytes) and the RPC server's buffer (+0x%X, 0x%X bytes: the EE's "
@@ -1075,17 +906,12 @@ namespace kamite::audio::cri_native
             for (const Site &site : g_sites)
                 for (const auto &[reason, count] : site.reasons)
                     std::fprintf(f, "# %s declined %llu x: %s\n", site.name, static_cast<unsigned long long>(count), reason.c_str());
+        }
+        void reportDetails(std::FILE *f)
+        {
             for (const Site &site : g_sites)
                 if (!site.details.empty())
                     std::fprintf(f, "\n%s 0x%08X mismatches:\n%s", site.name, site.offset, site.details.c_str());
-            std::fclose(f);
-            std::error_code ec;
-            std::filesystem::rename(temp, path, ec);
-            if (ec)
-            {
-                std::filesystem::remove(path, ec);
-                std::filesystem::rename(temp, path, ec);
-            }
         }
 
         NativeResult run(NativeCall &call, int which)
@@ -1365,8 +1191,7 @@ namespace kamite::audio::cri_native
             }
             for (const uint32_t page : pending.pages)
                 g_pageIndex[page] = -1;
-            if (std::chrono::steady_clock::now() - g_lastWrite > std::chrono::seconds(5))
-                writeSummary();
+            iop_report::writeIfDue();
         }
 
         NativeResult rcvEntry(NativeCall &call) { return run(call, kSiteRcv); }
@@ -1429,9 +1254,8 @@ namespace kamite::audio::cri_native
             std::fprintf(stderr, "[native-audio] RCV pass + mixer off (KAMITE_NATIVE_AUDIO=%s)\n", text.c_str());
         if (!anyOn())
             return;
-        g_output = output ? output : "";
-        g_header = header ? header : "";
-        g_lastWrite = std::chrono::steady_clock::now();
+        iop_report::setOutput(output, header);
+        iop_report::add({&reportRows, &reportNotes, &reportDetails, &shadowing});
         ps2x::iop::NativeModule module;
         module.name = "cri_adxi (CRI ADX 9.67): PSMOUT RCV pass + mixer, main tick, PSMOUT period, RPC server";
         // prologues and the digital-out message of this build (the natives' own entries left out: a marker sits there)
@@ -1473,7 +1297,7 @@ namespace kamite::audio::cri_native
         if (!anyOn())
             return;
         std::lock_guard<std::mutex> guard(g_mutex);
-        writeSummary();
+        iop_report::write();
         for (const Site &site : g_sites)
         {
             if (site.mode == Mode::Off)

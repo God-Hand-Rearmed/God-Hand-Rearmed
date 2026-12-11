@@ -1379,6 +1379,14 @@ namespace kamite::game::enemies
                 this->em().timerA() = static_cast<int32_t>(left - 1u);
                 this->addXyz(this->em().pos(), this->gene + kGeneMove);
             }
+            // Mash Assistic: a held Circle at the count's own pace, for this read alone (km_mash_assist_count)
+            uint32_t assisted()
+            {
+                if constexpr (Handler<Env>::kReal)
+                    return mash_assist::pummelCountPress(this->env.ram);
+                else
+                    return 0u;
+            }
             void run()
             {
                 body();
@@ -1427,7 +1435,7 @@ namespace kamite::game::enemies
                         else
                             this->c56C() = int16_t{1};
                     }
-                    else if (this->geneHp() > 0 && (this->template mem<uint32_t>(kButtons) & 0xF0u) != 0u)
+                    else if (this->geneHp() > 0 && ((this->template mem<uint32_t>(kButtons) | assisted()) & 0xF0u) != 0u)
                     {
                         this->c56A() = static_cast<int16_t>(this->c56A() + 1);
                         if (this->c56A() == 5)

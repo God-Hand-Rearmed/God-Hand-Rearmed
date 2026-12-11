@@ -13,6 +13,12 @@
 // press is ORed into the game's own word for the rest of that game frame: the frame Gene breaks free always carries a
 // press anyway (the counter only drops on one), so nothing else sees input a human masher wouldn't have given.
 //
+// - Azel's hold (enemy phase 90, func_002383D0, the kick exchange): 5 face presses start Gene's kicks, then the total
+//   must reach +0x56E (15..35 by game level) within 0x3C frames. 7 a second gives about 19, so held Circle counts
+//   here at 20 a second (Dec 11, lab, Circle held alone: 49 / 50 at 60 / 30, the 35 forced: won). This press is the
+//   count's read alone (ORed into $v0 after the load, or into the native's value): Gene's kicks (func_0011FD10 step 3,
+//   a mash move read) keep the mash moves' 7 a second look (his level 5 at most in that test, 7 when mashing).
+//
 // Cadence: on game frames (+0x210 counts main loops; at 60 FPS, +0x569 == 1, two make a 30 FPS frame), so 30 and 60
 // FPS mash alike: 7 face presses a second (K, Nov 23; 15 then 10 looked too fast), a stick flick every 4 frames. 7 is
 // 30/7 frames apart, so presses fall 4 or 5 frames apart (the remainder carried, under one frame). Kept as the last
@@ -49,6 +55,7 @@ namespace kamite::mash_assist
         // Spacing in 30 FPS game frames as num / den: face 30/7 (7 presses a second, K), stick every frame (K, Nov 25:
         // every 4 wasn't strong enough; a stick press is worth 4 face presses in a grab, 20 frames in the mash-out).
         constexpr uint32_t kFaceNum = 30u, kFaceDen = 7u, kStickNum = 1u, kStickDen = 1u;
+        constexpr uint32_t kCountNum = 3u, kCountDen = 2u; // Azel's count: 20 a second (2 presses every 3 frames)
 
         std::atomic<bool> g_on{false};
         // The last press given (EE thread only): its 30 FPS frame (the spacing) and its main loop (other reads in the
@@ -59,7 +66,7 @@ namespace kamite::mash_assist
             uint32_t frame = 0u, loop = 0u;
             uint64_t next = 0u; // the next press's time in 1/den frames
         };
-        Given g_face, g_stick;
+        Given g_face, g_stick, g_count;
 
         uint32_t rd32(const uint8_t *rdram, uint32_t address)
         {
@@ -133,6 +140,19 @@ namespace kamite::mash_assist
             wr32(rdram, pressed, rd32(rdram, pressed) | kCircle);
         }
 
+        // Azel's count (pummelCountPress): Circle held, at the count's pace.
+        uint32_t countPress(const uint8_t *rdram)
+        {
+            if ((rd32(rdram, GameWork::address(GameWork::kPadHeld)) & kCircle) == 0u)
+                return 0u;
+            return due(rdram, g_count, kCountNum, kCountDen) ? kCircle : 0u;
+        }
+        // After func_002383D0's load of the pressed word (flag mash_assist, 0x238644): the press goes into $v0 only.
+        void countRead(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            if (const uint32_t add = countPress(rdram); add != 0u)
+                SET_GPR_U32(ctx, 2, GPR_U32(ctx, 2) | add);
+        }
         void setenvFlag(bool on)
         {
 #ifdef _WIN32
@@ -149,10 +169,11 @@ namespace kamite::mash_assist
         const bool on = value && *value && *value != '0';
         ps2xRegisterHostHook("km_mash_assist_struggle", &struggleRead);
         ps2xRegisterHostHook("km_mash_assist_move", &moveRead);
+        ps2xRegisterHostHook("km_mash_assist_count", &countRead);
         g_on.store(on, std::memory_order_relaxed);
         ps2xSetPatchFlag("mash_assist", on);
         if (on)
-            KM_INFO(Game, "Mash Assistic on: held face buttons and the stick mash in struggles, held Circle in mash moves");
+            KM_INFO(Game, "Mash Assistic on: held face buttons and the stick mash in struggles, held Circle in mash moves and Azel's hold");
     }
 
     bool enabled()
@@ -167,13 +188,18 @@ namespace kamite::mash_assist
     }
 
 #ifdef KAMITE_RATE_LAB
-    void forgetPresses() { g_face = g_stick = Given{}; }
+    void forgetPresses() { g_face = g_stick = g_count = Given{}; }
 #endif
 
     void beforeStruggleRead(uint8_t *rdram)
     {
         if (enabled())
             struggleRead(rdram, nullptr, nullptr);
+    }
+
+    uint32_t pummelCountPress(uint8_t *rdram)
+    {
+        return enabled() ? countPress(rdram) : 0u;
     }
 
     void setEnabled(bool on)

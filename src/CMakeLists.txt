@@ -149,6 +149,8 @@ set(KAMITE_HOST_SOURCES
     kamite/render/vu1_programs.cpp
     kamite/native/native.cpp
     kamite/audio/cri_native.cpp
+    kamite/audio/iop_report.cpp
+    kamite/audio/snd_native.cpp
     kamite/native/shadow.cpp
     kamite/native/libvu0.cpp
     kamite/native/packet.cpp

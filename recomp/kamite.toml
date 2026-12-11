@@ -659,6 +659,10 @@ flag = "mash_assist"
 address = "0x001201C8"
 hook = "km_mash_assist_move"
 flag = "mash_assist"
+[[patches.hooks]] # func_002383D0 (Azel's hold: his count of Gene's presses): after the load, into $v0 alone
+address = "0x00238644"
+hook = "km_mash_assist_count"
+flag = "mash_assist"
 # [Game] TensionPlacable / OffTheCuff (game_options.cpp): Gene's R2 check in his action chooser func_00123938. The
 # heat mode byte (0x5CB010, non-zero while unleashed) read at 0x123AF4 skips the full-meter test; read as 0 for a
 # placable R2 so the test (cHeatSys_GetHeatLv, wrapped) runs and its branch takes the game's own end: phase 9 instead

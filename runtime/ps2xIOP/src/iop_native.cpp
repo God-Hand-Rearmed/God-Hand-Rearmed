@@ -10,6 +10,17 @@ namespace ps2x::iop
             return modules;
         }
         SifDmaObserver g_sifDmaObserver = nullptr; // set before the guest boots (the shadow's switch)
+        Spu2Observer g_spu2Observer = nullptr;     // the same
+    }
+
+    void setSpu2Observer(Spu2Observer observer)
+    {
+        g_spu2Observer = observer;
+    }
+
+    Spu2Observer spu2Observer()
+    {
+        return g_spu2Observer;
     }
 
     void setSifDmaObserver(SifDmaObserver observer)

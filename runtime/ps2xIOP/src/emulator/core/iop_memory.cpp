@@ -6,6 +6,7 @@
 
 #include "../devices/iop_sio2.h"
 #include "../devices/iop_spu2.h"
+#include "ps2x/iop/iop_native.h"
 
 #include <algorithm>
 #include <cstring>
@@ -432,12 +433,17 @@ namespace ps2x::iop::detail
 
     uint16_t IopMemory::readSpu2(uint32_t phys) const
     {
-        return m_spu2->read16(phys, m_clock ? *m_clock : 0u);
+        const uint16_t value = m_spu2->read16(phys, m_clock ? *m_clock : 0u);
+        if (const Spu2Observer observer = spu2Observer())
+            observer(phys, value, false, g_iopLogCpu ? g_iopLogCpu->pc : 0u, g_iopLogCpu ? &g_iopLogCpu->gpr : nullptr);
+        return value;
     }
 
     void IopMemory::writeSpu2(uint32_t phys, uint16_t value)
     {
         dumpIopStackForSpu2Log(m_ram.data(), phys);
+        if (const Spu2Observer observer = spu2Observer())
+            observer(phys, value, true, g_iopLogCpu ? g_iopLogCpu->pc : 0u, g_iopLogCpu ? &g_iopLogCpu->gpr : nullptr);
         m_spu2->write16(phys, value, m_clock ? *m_clock : 0u);
     }
 

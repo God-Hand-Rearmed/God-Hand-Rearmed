@@ -7,7 +7,8 @@ class PS2Runtime;
 // Mash Assistic ([Game] MashAssist, OPTIONS > Controls > Controller, off by default, live): the game's mash and waggle
 // events take held input. While Gene struggles (an enemy's grab, his own stun mash-out), holding any face button counts
 // as 7 presses a second (4 or 5 game frames apart) and holding the left stick off centre at all as a stick flick every fourth game frame; in the
-// mash moves (Pummel, Spanking, Stinger, Cobra Twist, the spin and the rest of the eleven), holding Circle (B) does.
+// mash moves (Pummel, Spanking, Stinger, Cobra Twist, the spin and the rest of the eleven), holding Circle (B) does; in
+// Azel's hold (the kick exchange), holding Circle counts as 20 presses a second toward breaking it.
 //
 // How: a hook just before each of those states' read of the pressed-buttons word (GameWork +0x08) adds the press to the
 // word, on the game frames it counts. Nothing else is sent: the struggle reads what a fast human would have pressed,
@@ -23,6 +24,10 @@ namespace kamite::mash_assist
     void beforeMoveRead(uint8_t *rdram);
     // ... and before a struggle's read (game/enemies/act_a.cpp): a held face button and the stick.
     void beforeStruggleRead(uint8_t *rdram);
+    // Azel's count of Gene's presses while he holds him (enemy phase 90, func_002383D0 in game/enemies/act_a.cpp; the kick
+    // exchange): Circle's bit when on, Circle is held and a press is due at the count's own pace, else 0. The caller ORs
+    // it into its own read only: Gene's kicks (the cockpit's mash, a mash move read) keep the mash moves' pace.
+    uint32_t pummelCountPress(uint8_t *rdram);
 #ifdef KAMITE_RATE_LAB
     void forgetPresses(); // the natives' fuzzer: every run starts alike
 #endif
