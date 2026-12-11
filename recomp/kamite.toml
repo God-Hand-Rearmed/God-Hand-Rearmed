@@ -3842,6 +3842,142 @@ flag = "fps60"
 address = "0x001BD998"
 hook = "km_fps60_phase_ft_s0_v0"
 flag = "fps60"
+# 60 FPS, the enemy kinds (batch E, Dec 11, claude/f1-map.md): the enemies' step hold at the 8 enemy classes'
+# own mode calls: before the jalr on every way into it (frame_patches.cpp kindStepHold: decide, the record, the
+# repeats and the jalr to NoOp_100318 when held), after it km_fps60_hold_handler_end. Generated: python3
+# tools/fps60/object_dispatch_census.py <SLUS_215.03> recomp/kamite_functions.csv --kinds --toml
+[[patches.hooks]] # func_00278390 cEm32 (jalr 0x278468)
+address = "0x00278460"
+hook = "km_fps60_kind_hold_s0_a1"
+flag = "fps60"
+[[patches.hooks]] # func_00278390 cEm32 (jalr 0x278468)
+address = "0x00278464"
+hook = "km_fps60_kind_hold_s0_a1"
+flag = "fps60"
+[[patches.hooks]]
+address = "0x00278470"
+hook = "km_fps60_hold_handler_end"
+flag = "fps60"
+[[patches.hooks]] # func_0027BB78 cEm63 (jalr 0x27BCA0)
+address = "0x0027BC98"
+hook = "km_fps60_kind_hold_s1_a2"
+flag = "fps60"
+[[patches.hooks]] # func_0027BB78 cEm63 (jalr 0x27BCA0)
+address = "0x0027BC9C"
+hook = "km_fps60_kind_hold_s1_a2"
+flag = "fps60"
+[[patches.hooks]]
+address = "0x0027BCAC"
+hook = "km_fps60_hold_handler_end"
+flag = "fps60"
+[[patches.hooks]] # EmPhase_updateNearPlayer cEm66 (jalr 0x27E19C)
+address = "0x0027E194"
+hook = "km_fps60_kind_hold_s0_a2"
+flag = "fps60"
+[[patches.hooks]] # EmPhase_updateNearPlayer cEm66 (jalr 0x27E19C)
+address = "0x0027E198"
+hook = "km_fps60_kind_hold_s0_a2"
+flag = "fps60"
+[[patches.hooks]]
+address = "0x0027E1A8"
+hook = "km_fps60_hold_handler_end"
+flag = "fps60"
+[[patches.hooks]] # func_0027F1B0 cEm6b (jalr 0x27F2A8)
+address = "0x0027F2A0"
+hook = "km_fps60_kind_hold_s0_a1"
+flag = "fps60"
+[[patches.hooks]] # func_0027F1B0 cEm6b (jalr 0x27F2A8)
+address = "0x0027F2A4"
+hook = "km_fps60_kind_hold_s0_a1"
+flag = "fps60"
+[[patches.hooks]]
+address = "0x0027F2B4"
+hook = "km_fps60_hold_handler_end"
+flag = "fps60"
+[[patches.hooks]] # func_00281968 cEm6c (jalr 0x281A4C)
+address = "0x00281A44"
+hook = "km_fps60_kind_hold_s0_a2"
+flag = "fps60"
+[[patches.hooks]] # func_00281968 cEm6c (jalr 0x281A4C)
+address = "0x00281A48"
+hook = "km_fps60_kind_hold_s0_a2"
+flag = "fps60"
+[[patches.hooks]]
+address = "0x00281A58"
+hook = "km_fps60_hold_handler_end"
+flag = "fps60"
+# 60 FPS, the enemy kinds (batch E, Dec 11): their phase stores that run on into the new phase (all 17: the phase
+# dispatchers' out-of-range clamp to phase 0). Generated: python3 tools/fps60/fallthrough_census.py <SLUS_215.03>
+# recomp/kamite_functions.csv recomp/kamite.toml --toml kinds
+# the enemy kinds' phases: 17 stores
+[[patches.hooks]] # func_002777A8 -> phase 0
+address = "0x002777C0"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_002785E0 -> phase 0
+address = "0x002785F8"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_00279678 -> phase 0
+address = "0x002796B8"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_0027BEF8 -> phase 0
+address = "0x0027BF10"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_0027D000 -> phase 0
+address = "0x0027D040"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_0027E348 -> phase 0
+address = "0x0027E360"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_0027E4E8 -> phase 0
+address = "0x0027E528"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_0027F4C0 -> phase 0
+address = "0x0027F4D8"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_00280A10 -> phase 0
+address = "0x00280A50"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_00281C60 -> phase 0
+address = "0x00281C78"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_00282D70 -> phase 0
+address = "0x00282DB0"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_00285EB8 -> phase 0
+address = "0x00285ED4"
+hook = "km_fps60_phase_ft_s0_zero"
+flag = "fps60"
+[[patches.hooks]] # func_00288570 -> phase 0
+address = "0x002885B4"
+hook = "km_fps60_phase_ft_s0_zero"
+flag = "fps60"
+[[patches.hooks]] # func_00288930 -> phase 0
+address = "0x002889B8"
+hook = "km_fps60_phase_ft_s0_zero"
+flag = "fps60"
+[[patches.hooks]] # func_0028A4A0 -> phase 0
+address = "0x0028A4B8"
+hook = "km_fps60_phase_ft_s0_zero"
+flag = "fps60"
+[[patches.hooks]] # func_0028A6B8 -> phase 0
+address = "0x0028A6E4"
+hook = "km_fps60_phase_ft_a2_zero"
+flag = "fps60"
+[[patches.hooks]] # func_0028A8D0 -> phase 0
+address = "0x0028A948"
+hook = "km_fps60_phase_ft_s0_zero"
+flag = "fps60"
 # ... and the button-action requests (func_1F7858 / func_1F7900, the list at 0x568288 released every frame: the pickup
 # prompt; frame_patches.cpp ActionRequest, Nov 2: K's prompt flicker at 60).
 [[patches.hooks]]

@@ -18,7 +18,7 @@
 namespace kamite::audio::snd_native
 {
     // native.cpp installFromEnvironment, before the guest boots. KAMITE_NATIVE_AUDIO_SE (hidden, GHR.ini [Runtime]):
-    //   unset      = shadow in dev replays (replaying), off in play;
+    //   unset      = live (K's go, Dec 11);
     //   shadow     = the native runs, its RAM writes are put back and its SPU2 writes kept aside, the interpreted
     //                function runs, and at its return both are compared: the module image (less the regions other
     //                threads write: the command block, the RPC buffer, the tick's and fno 2's counters) and every SPU2

@@ -7621,3 +7621,44 @@ flag = "fps60"
 address = "0x001BF200"
 hook = "km_fps60_phase_ft_s2_v0"
 flag = "fps60"
+
+# 60 FPS, the enemy kinds (batch E, Dec 11, claude/f1-map.md): the enemies' step hold at the 8 enemy classes'
+# own mode calls: before the jalr on every way into it (frame_patches.cpp kindStepHold: decide, the record, the
+# repeats and the jalr to NoOp_100318 when held), after it km_fps60_hold_handler_end. Generated: python3
+# tools/fps60/object_dispatch_census.py <SLUS_215.03> recomp/kamite_functions.csv --kinds --toml
+[[patches.hooks]] # func_00277568 cEm30 (jalr 0x277658)
+address = "0x00277650"
+hook = "km_fps60_kind_hold_s1_a2"
+flag = "fps60"
+[[patches.hooks]] # func_00277568 cEm30 (jalr 0x277658)
+address = "0x00277654"
+hook = "km_fps60_kind_hold_s1_a2"
+flag = "fps60"
+[[patches.hooks]]
+address = "0x00277664"
+hook = "km_fps60_hold_handler_end"
+flag = "fps60"
+[[patches.hooks]] # func_002856C0 cEma2 (jalr 0x28586C)
+address = "0x00285864"
+hook = "km_fps60_kind_hold_s1_a1"
+flag = "fps60"
+[[patches.hooks]] # func_002856C0 cEma2 (jalr 0x28586C)
+address = "0x00285868"
+hook = "km_fps60_kind_hold_s1_a1"
+flag = "fps60"
+[[patches.hooks]]
+address = "0x00285874"
+hook = "km_fps60_hold_handler_end"
+flag = "fps60"
+[[patches.hooks]] # func_00289E38 cEma5 (jalr 0x289F54)
+address = "0x00289F4C"
+hook = "km_fps60_kind_hold_s1_a2"
+flag = "fps60"
+[[patches.hooks]] # func_00289E38 cEma5 (jalr 0x289F54)
+address = "0x00289F50"
+hook = "km_fps60_kind_hold_s1_a2"
+flag = "fps60"
+[[patches.hooks]]
+address = "0x00289F5C"
+hook = "km_fps60_hold_handler_end"
+flag = "fps60"

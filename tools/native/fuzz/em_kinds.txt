@@ -5,6 +5,7 @@
 
 # ---- func_00279390: walks to a point of Gene's body (his part 6, s+2000), turns toward him, plays a motion ----
 fn func_00279390 0x279390 em
+kind
 f 2F6:1 0 1 1 1 2 3 FF
 f 2F4:1 0 1
 f 2F5:1 0 1 5
@@ -37,6 +38,7 @@ i 1F7EB0 1 16
 
 # ---- func_002890A0 / func_0028AE18: the swing of the part 0x1D for the kinds 0x2A7 / 0x2AB ----
 fn func_002890A0 0x2890A0 em
+kind
 f 564:4 2A7 2AB 2A7 2AB 2A7 2AB 2A6 2AC 21A 200 100
 f 2B4:1 0 5 1D 1E 1F 20 1E 1E 1E
 F 278:4 @s+100
@@ -66,6 +68,7 @@ i 147568 0 64
 i 147568 1 64
 
 fn func_0028AE18 0x28AE18 em
+kind
 f 564:4 2A7 2AB 2A7 2AB 2A7 2AB 2A6 2AC 21A 200 100
 f 2B4:1 0 5 1D 1E 1F 20 1E 1E 1E
 F 278:4 @s+100
@@ -96,6 +99,7 @@ i 147568 1 64
 
 # ---- func_0028A780: a motion and a sound, ten updates of turning toward whoever hit the enemy (+0x670's +0x34, Gene here) ----
 fn func_0028A780 0x28A780 em
+kind
 f 2F6:1 0 0 0 1 1 1 2 FF
 f 564:4 2A7 2AB 200 21A 2A6 2AC 100 100..27F
 F 304 @s
@@ -119,6 +123,7 @@ i 2A7498 1 16
 # The mode table (entries {delta, index, offset / function}, 8 bytes a mode): the entries' function word is a pointer whose low half is also the
 # offset of the object's method table (+0x318), as cls_a.txt does.
 fn func_002856C0 0x2856C0 em
+hold
 g 747A78:4 0 0 0 0 40000000 80000000 C0000000
 r 2DB6B0 @a
 G a+F0:4 @a+400
@@ -174,6 +179,7 @@ g 3C03FA:2 FFFF 1 2
 g 3C03FC:4 @s+FE4D0318
 
 fn func_00289E38 0x289E38 em
+hold
 g 747A78:4 0 0 0 0 40000000 80000000 C0000000
 r 2DB6B0 @a
 G a+F0:4 @a+400
@@ -224,6 +230,7 @@ g 3C0484:4 @s+FE4D0318
 
 # ---- func_002873B8: the first class's mode 10 handler (22 steps) ----
 fn func_002873B8 0x2873B8 em
+kind
 f 2F6:1 0 1 2 3 4 5 6 7 8 9 A B C D E F 10 11 12 13 14 15 16 FF 0 2 3 8 9 B 11 13
 f 564:4 2A7 2AB 200 21A 2A6 100 100..27F
 f 548:2 0 5 64 8000 FFFF

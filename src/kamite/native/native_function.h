@@ -181,7 +181,13 @@ namespace kamite::native
         // kamite/game/step_hold.h runHeld): nothing charged here; the callee runs to its end (beginHostCall: its
         // checkpoints never unwind, their cycles still charged), as the hook ran it. The native sets the arguments and
         // puts its context back after (game_native.h hostCall).
-        void hostCall(R5900Context *c, uint32_t target, int = 8, int = 0) { kamite::game::guest::hostCall(*this, c, target); }
+        void hostCall(R5900Context *c, uint32_t target, [[maybe_unused]] int ints = 8, [[maybe_unused]] int floats = 0)
+        {
+#ifdef KAMITE_RATE_LAB
+            g_callInts = ints, g_callFloats = floats; // the fuzzer compares these arguments (a stale count compared others)
+#endif
+            kamite::game::guest::hostCall(*this, c, target);
+        }
         bool call() // EeScheduler::kGuestDispatchCycles
         {
             if (atEnd)

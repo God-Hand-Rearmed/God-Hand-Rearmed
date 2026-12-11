@@ -40,6 +40,8 @@ namespace kamite::game::rate::hold
         uint32_t counter = 0;
         uint8_t step = 0;
         bool phase = false; // objects (F1): a phase store (+0x2F5) that runs on into the new phase; `step` is the phase
+        uint32_t state = 0; // the state word as the store left it, inside an enemy kind's dispatch (their rule: nothing changed
+                            // after it); 0 elsewhere (the other rules don't read it, and the F1 natives store in their own order)
         bool operator==(const StepFallThrough &) const = default;
     };
     // An object's state as its last dispatch saw it (F1, Dec 10: claude/f1-map.md): the state at the dispatch, the state
@@ -139,6 +141,7 @@ namespace kamite::game::rate::hold
         std::unordered_map<uint32_t, EnemyFlags> flags;
         uint32_t handlerStack[8] = {};  // the object whose handler runs (0 on a held update: nothing is recorded)
         uint32_t dispatchStack[8] = {}; // the object of every dispatch, ticks and held updates alike
+        bool kindStack[8] = {};         // ... an enemy kind's (batch E: its fall-through stores note the state they leave)
         int handlerDepth = 0;
         bool holdCalling = false; // a held update's repeats run: the recorders ignore them
         std::unordered_map<uint32_t, EnemyStep> press; // the pad's pressed word on an object's held update: state = the bits, counter
@@ -166,7 +169,8 @@ namespace kamite::game::rate::hold
                         geneFlagsObj == o.geneFlagsObj && geneFlagsAt == o.geneFlagsAt &&
                         geneFlagsBefore == o.geneFlagsBefore && geneFlagsAdded == o.geneFlagsAdded;
             for (int i = 0; i < 8; ++i)
-                same = same && handlerStack[i] == o.handlerStack[i] && dispatchStack[i] == o.dispatchStack[i] && pressAdded[i] == o.pressAdded[i] &&
+                same = same && handlerStack[i] == o.handlerStack[i] && dispatchStack[i] == o.dispatchStack[i] && kindStack[i] == o.kindStack[i] &&
+                       pressAdded[i] == o.pressAdded[i] &&
                        objectStack[i] == o.objectStack[i] && objectTail[i] == o.objectTail[i];
             return same;
         }
@@ -179,6 +183,13 @@ namespace kamite::game::rate::hold
     {
         uint32_t obj = 0, state = 0, motion = 0, counter = 0;
         bool gene = false; // Gene's dispatcher (the press carry, his frame flags, his slow-motion rate)
+        // The enemy kinds (batch E, Dec 11: claude/f1-map.md "The enemy kinds' step hold"): the 8 enemy classes whose update
+        // dispatches the mode through its own table (cEm30 0x277568 .. cEma5 0x289E38; their modes are phase dispatchers).
+        // Their update does not clear the frame flags (+0x16D0 / +0x16D4: only cEm00's does), so these are not repeated; a
+        // step that starts a motion comes from their own census (fn: the mode's function the jalr goes to); a fall-through
+        // store, phase or step, is the last change if the state is still as it left it.
+        bool kind = false;
+        uint32_t fn = 0;
     };
     // What this update does (decide: reads the records, changes nothing).
     struct Plan
@@ -289,8 +300,8 @@ namespace kamite::game::rate::hold
 
     // ---- the hooks (frame_patches.cpp registers them) ----
     // The dispatch hook on Gene's and mode 0's dispatchers (and the mode 1 / 2 originals while their natives are off or
-    // shadowed): the object in ObjReg, the handler in FnReg.
-    void dispatchHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, int objReg, int fnReg, bool gene);
+    // shadowed), and on the enemy kinds' mode calls (kind): the object in ObjReg, the handler in FnReg.
+    void dispatchHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, int objReg, int fnReg, bool gene, bool kind = false);
     // The recorders, while a dispatcher's handler runs on a tick: the motion calls (which: 0 moveMotion, 1 rotation,
     // 2 null speed, 3 cObjBase_MoveByNullSpeed), an action request, a fall-through store.
     void motionCalled(uint8_t *rdram, int which, uint32_t obj, float f12);

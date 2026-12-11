@@ -11,6 +11,7 @@
 // Callees are recompiled guest code (kGuestCalls: a fiber); each call states the original's return address.
 
 #include "kamite/game/enemies/enemy_handler.h"
+#include "kamite/game/enemies/hold_native.h"
 
 namespace kamite::game::enemies
 {
@@ -786,8 +787,10 @@ namespace kamite::game::enemies
                 }
                 else
                     target = h.template mem<uint32_t>(entry + 4u);
+                stepHold(env, ctx, h.self, h.at, target, true); // [fr] batch E: the enemies' step hold at the mode's call (km_fps60_kind_hold_s1_a2)
                 ee::setLow64(ctx, ee::a0, word(h.self + static_cast<uint32_t>(shift)).v);
                 env.callGuest(ctx, target, kamite::native::Ra{0x277660u}, true, 1, 0);
+                handlerReturned(env); // [fr] (km_fps60_hold_handler_end 0x277664)
             }
             h.call(0x14FB48u, 0x277668u, {h.s()});                          // cObjBase_SetSeqEffect
             h.call(0x149EB8u, 0x277670u, {h.s()});                          // cModel_calcParts

@@ -17,6 +17,7 @@
 
 #include "kamite/enemy_view.h"
 #include "kamite/game/enemies/enemy_handler.h"
+#include "kamite/game/enemies/hold_native.h"
 
 #include <type_traits>
 
@@ -122,66 +123,7 @@ namespace kamite::game::enemies
             arg = self + static_cast<uint32_t>(static_cast<int32_t>(read16s(env, entry)) + static_cast<int32_t>(delta));
         }
 
-        // The held update's work through the native's env (step_hold.h runHeld's Act): RAM through the env, the repeats as
-        // host calls; the commit side only in the real run. (As cEm00_dispatch.cpp's.)
-        template <class Env>
-        struct HoldAct
-        {
-            static constexpr bool kReal = std::is_same_v<Env, RealEnv>;
-            Env &env;
-            R5900Context *ctx;
-            uint32_t objAt;
-            uint32_t &handler;
-            void callsBegin()
-            {
-                if constexpr (kReal)
-                    rate::hold::heldCalls(true);
-            }
-            void callsEnd()
-            {
-                if constexpr (kReal)
-                    rate::hold::heldCalls(false);
-            }
-            uint32_t read32(uint32_t offset) { return ee::read32(env, objAt + offset); }
-            void write32(uint32_t offset, uint32_t v) { ee::write32(env, objAt + offset, v); }
-            void setF32(uint32_t offset, float v)
-            {
-                uint32_t bits;
-                std::memcpy(&bits, &v, 4);
-                write32(offset, bits);
-            }
-            void call(uint32_t fn, uint32_t a0, float f12) { hostCall(env, ctx, fn, {a0}, 1, f12); }
-            void request(const rate::hold::ActionRequest &r)
-            {
-                hostCall(env, ctx, r.fn, {r.args[0], r.args[1], r.args[2], r.args[3], r.args[4], r.args[5], r.args[6]});
-            }
-            void noop() { handler = rate::hold::kNoOp; }
-        };
-
-        // [fr] The step hold before the handler's jalr (k > 1: the fps60 hooks' place, 0x20FAE8 / 0x20FAEC).
-        template <class Env>
-        KM_NATIVE_INLINE void stepHold(Env &env, R5900Context *ctx, uint32_t self, uint32_t selfAt, uint32_t &handler)
-        {
-            if (rate::k() == 1u)
-                return;
-            rate::hold::Dispatch d;
-            d.obj = self;
-            d.state = ee::read32(env, selfAt + rate::hold::kState);
-            d.motion = ee::read32(env, selfAt + rate::hold::kMotion);
-            d.counter = frameCounter(env);
-            const rate::hold::Plan p = rate::hold::decide(d);
-            if constexpr (HoldAct<Env>::kReal)
-                rate::hold::begin(d, env.ram);
-            if (p.held)
-            {
-                HoldAct<Env> act{env, ctx, selfAt, handler};
-                rate::hold::runHeld(p, self, act);
-                if constexpr (HoldAct<Env>::kReal)
-                    rate::hold::afterHeld(d, env.ram);
-            }
-            if constexpr (HoldAct<Env>::kReal)
-                rate::hold::upkeep(d.counter);
-        }
+        // The step hold before the handler's jalr: kamite/game/enemies/hold_native.h stepHold (the fps60 hooks' place, 0x20FAE8 / 0x20FAEC).
 
         // The jalr to the phase's handler (or the held update's NoOp_100318), a0 = the adjusted object; [fr] after it returns
         // (k > 1) the module records what it left (the real run; 0x20FAF8 km_fps60_hold_handler_end).
@@ -189,9 +131,7 @@ namespace kamite::game::enemies
         KM_NATIVE_INLINE void runHandler(Env &env, R5900Context *ctx, uint32_t handler, uint32_t arg, Ra ra)
         {
             call(env, ctx, handler, ra, {arg}, 0, true);
-            if constexpr (std::is_same_v<Env, RealEnv>)
-                if (rate::k() > 1u)
-                    rate::hold::handlerEnd(env.ram);
+            handlerReturned(env);
         }
 
         template <class Env>

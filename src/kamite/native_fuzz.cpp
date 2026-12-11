@@ -14,6 +14,8 @@
 //                                                    its callers apart
 //     inner                                          the original is the function a C++ replace() wraps at the address
 //                                                    (its native goes under the wrapper: native.cpp kUnderHooks)
+//     hold                                           an enemy dispatcher: the step hold's records seeded (seedHold)
+//     kind                                           an enemy kind's handler: run inside its kind's dispatch (batch E)
 // The options run (KAMITE_FUZZ_OPTIONS) also puts the Modern camera's enemy view on, with the free camera's yaw drawn
 // for every call (kamite::enemy_view).
 // values: hex numbers and ranges (0 1 5..9), floats (f0.5, f-1..1), @self @a @b @s @gene, @a+10 ..., one drawn evenly.
@@ -100,6 +102,12 @@ namespace kamite::native_fuzz
             std::vector<std::pair<int, std::vector<Value>>> args;
             std::vector<Value> ra;
             bool inner = false;
+            // `hold`: an enemy dispatcher's step hold, its records seeded as the update before left them (batch E, Dec 11: the
+            // kinds' updates call their mode as a stub, so no handler of theirs changes the state between the halves)
+            bool hold = false;
+            // `kind`: an enemy kind's handler, run inside its update's dispatch (the step hold's stacks name it, so its
+            // fall-through stores note the state they leave: step_hold.cpp kindFellThrough)
+            bool kind = false;
             std::unordered_map<uint32_t, Callee> callees;
         };
 
@@ -189,6 +197,16 @@ namespace kamite::native_fuzz
                 if (k == "inner" && !out.empty())
                 {
                     out.back().inner = true;
+                    continue;
+                }
+                if (k == "hold" && !out.empty())
+                {
+                    out.back().hold = true;
+                    continue;
+                }
+                if (k == "kind" && !out.empty())
+                {
+                    out.back().kind = true;
                     continue;
                 }
                 if (k == "ra" && !out.empty())
@@ -438,6 +456,51 @@ namespace kamite::native_fuzz
         }
         uint32_t counterAt() { return game::GameWork::address(game::GameWork::kFrameCount) & (kRam - 1u); }
 
+        // `hold` specs: the enemy's step records as the update before (`now` - 1) left them (shadow_test's setupEmDispatch's
+        // kinds: none, its handler changed the state, a change made outside it, no change, stale), a fall-through store on
+        // that tick (phase or step, the state as it left it or not), the tick's moves (no requests: their callees aren't the
+        // spec's), so the dispatch is held, not held, from the tick or from the defaults. hold::frameStart, run before each
+        // half, keeps them (it only closes open handlers).
+        void seedHold(uint32_t now)
+        {
+            hold::State &st = hold::state();
+            uint32_t current = 0, motion = 0;
+            std::memcpy(&current, g_ram + kSelf + hold::kState, 4);
+            std::memcpy(&motion, g_ram + kSelf + hold::kMotion, 4);
+            const uint32_t other = current ^ (1u << (8u * (rnd() % 4u)));
+            switch (rnd() % 8u)
+            {
+            case 0: break;                                                                              // a first dispatch
+            case 1: case 2: case 6: case 7: st.step[kSelf] = hold::EnemyStep{other, now - 1u, motion, current}; break; // its handler changed it
+            case 3: st.step[kSelf] = hold::EnemyStep{other, now - 1u, motion, other}; break;             // changed outside it
+            case 4: st.step[kSelf] = hold::EnemyStep{current, now - 1u, motion, current}; break;         // no change
+            default: st.step[kSelf] = hold::EnemyStep{other, now - 3u, motion, current}; break;          // stale
+            }
+            if (rnd() % 3u == 0u)
+            {
+                const bool phase = rnd() % 2u != 0u;
+                const uint8_t stored = static_cast<uint8_t>(current >> (phase ? 8u : 16u));
+                st.fallThrough[kSelf] = hold::StepFallThrough{now - 1u, stored, phase, rnd() % 4u ? current : other};
+            }
+            if (rnd() % 3u != 0u)
+            {
+                hold::HandlerMoves m{rnd() % 6u == 0u ? now : now - 1u};
+                m.move = static_cast<uint8_t>(rnd() % 4u), m.rot = static_cast<uint8_t>(rnd() % 4u), m.null = static_cast<uint8_t>(rnd() % 4u);
+                m.rotF12 = static_cast<float>(rnd() % 200u) / 64.0f, m.nullF12 = static_cast<float>(rnd() % 200u) / 32.0f;
+                m.stepped = rnd() % 4u != 0u;
+                m.motion = rnd() % 3u ? motion : motion + 1u;
+                m.step = static_cast<float>(rnd() % 100u) / 50.0f, m.rate = static_cast<float>(rnd() % 100u) / 40.0f;
+                m.ended = rnd() % 4u == 0u;
+                m.ownSpeed = rnd() % 4u == 0u, m.ownY = rnd() % 2u != 0u;
+                for (float &v : m.speed)
+                    v = rndFloat(-1.0f, 1.0f);
+                if (rnd() % 4u != 0u)
+                    std::memcpy(&m.heading, g_ram + kSelf + hold::kHeading, 4);
+                m.turn = rnd() % 3u ? 0.0f : static_cast<float>(rnd() % 200u) / 400.0f - 0.25f;
+                st.moves[kSelf] = m;
+            }
+        }
+
         // One call (one update, or the two of a 30 FPS frame): the original, or a native.
         Outcome play(const Spec &spec, const Case &c, const NativeFunction *native, PS2Runtime &runtime)
         {
@@ -463,6 +526,8 @@ namespace kamite::native_fuzz
             const uint32_t ra = spec.ra.empty() ? kReturn : draw(spec.ra);
             g_callSeed = c.seed * 31u + 7u;
             static R5900Context base{};
+            if (spec.hold)
+                seedHold(even + static_cast<uint32_t>(first));
             for (int half = first; half <= last; ++half)
             {
                 // The update's start as the game has it (frame_patches frameStart, before the counter goes up): the step hold
@@ -470,6 +535,11 @@ namespace kamite::native_fuzz
                 write(counterAt(), even + static_cast<uint32_t>(half) - 1u, 4);
                 hold::frameStart(g_ram);
                 write(counterAt(), even + static_cast<uint32_t>(half), 4);
+                if (spec.kind)
+                {
+                    hold::State &st = hold::state();
+                    st.handlerDepth = 1, st.handlerStack[0] = st.dispatchStack[0] = kSelf, st.kindStack[0] = true;
+                }
                 R5900Context ctx = base;
                 g_state = c.seed + 99u + static_cast<uint64_t>(half);
                 scramble(&ctx);

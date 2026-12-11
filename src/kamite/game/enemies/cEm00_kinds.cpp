@@ -8,6 +8,7 @@
 // the recompiled functions did (recomp/kamite.toml, enemy_steps.cpp, frame_patches.cpp).
 
 #include "kamite/game/enemies/enemy_handler.h"
+#include "kamite/game/enemies/hold_native.h"
 
 #include <bit>
 
@@ -445,10 +446,14 @@ namespace kamite::game::enemies
                 const int32_t delta = this->template mem<int16_t>(entry);
                 this->virtualCall(target, delta);
             }
+            // [fr] batch E (claude/f1-map.md "The enemy kinds' step hold"): the enemies' step hold at the mode's call, as the fps60
+            // hooks before the original's jalr and after it (km_fps60_kind_hold_*, km_fps60_hold_handler_end at raMode)
             void virtualCall(uint32_t target, int32_t shift)
             {
+                stepHold(this->env, this->ctx, this->self, this->at, target, true); // [fr]
                 ee::setLow64(this->ctx, ee::a0, word(this->self + static_cast<uint32_t>(shift)).v);
                 this->env.callGuest(this->ctx, target, kamite::native::Ra{P::raMode}, true, 1, 0);
+                handlerReturned(this->env); // [fr]
             }
 
             // the fade out (past 900 and not "always shown"): alpha -= step, hidden (flag 0x10) while it is more than 0.15; the fade in

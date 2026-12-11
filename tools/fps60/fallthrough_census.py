@@ -242,12 +242,13 @@ def functions(path):
 
 # (start, end, label, the state byte: 0x2F6 the step, 0x2F5 the phase, the toml group)
 RANGES = ((0x10A000, 0x128000, "Gene's states", 0x2F6, 'enemies'), (0x208000, 0x290000, "the common enemy code", 0x2F6, 'enemies'),
-          (0x170000, 0x1D0000, "the objects' steps", 0x2F6, 'objects'), (0x170000, 0x1D0000, "the objects' phases", 0x2F5, 'objects'))
+          (0x170000, 0x1D0000, "the objects' steps", 0x2F6, 'objects'), (0x170000, 0x1D0000, "the objects' phases", 0x2F5, 'objects'),
+          (0x277000, 0x28B000, "the enemy kinds' phases", 0x2F5, 'kinds'))  # batch E (their steps: the enemies' range above)
 # "may" read by hand as "must": every path runs the new state's code, but one enters it past its first block.
 READ_MUST = {
     0x1BF200: "func_001BEBA0 phase 3 -> 4: the beql at 0x1BF208 runs phase 4's first load (lw +0x60C) in its delay slot",
 }
-REG = {0: 'zero', 16: 's0', 17: 's1', 18: 's2', 19: 's3', 2: 'v0', 3: 'v1', 4: 'a0', 5: 'a1'}
+REG = {0: 'zero', 16: 's0', 17: 's1', 18: 's2', 19: 's3', 2: 'v0', 3: 'v1', 4: 'a0', 5: 'a1', 6: 'a2', 7: 'a3'}
 
 
 def main(argv):

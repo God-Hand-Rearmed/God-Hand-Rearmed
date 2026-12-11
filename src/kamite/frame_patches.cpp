@@ -584,6 +584,13 @@ namespace kamite
             game::rate::hold::objectDispatchHook(rdram, ctx, ObjReg, FnReg);
         }
         void objectHandlerEnd(uint8_t *rdram, R5900Context *, PS2Runtime *) { game::rate::hold::objectHandlerEnd(rdram); }
+        // Batch E (Dec 11, claude/f1-map.md "The enemy kinds' step hold"): the enemies' hold at the 8 enemy kinds' mode calls
+        // (the object in ObjReg, the mode's function in FnReg; the generated block in kamite.toml), km_fps60_hold_handler_end after.
+        template <int ObjReg, int FnReg>
+        void kindStepHold(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            game::rate::hold::dispatchHook(rdram, ctx, runtime, ObjReg, FnReg, false, true);
+        }
         // A held update's tail (step_hold.h tailHandler): the handler's state load `lbu Dst,Offset(Base)` before its switch reads
         // 0xFF (out of range: the switch is skipped, the work after it runs), for this object's held update only.
         template <int Base, uint32_t Offset, int Dst>
@@ -3268,6 +3275,12 @@ namespace kamite
         ps2xRegisterHostHook("km_fps60_held_tail_a0_2f5", &heldTailLoad<4, 0x2F5u, 3>);
         ps2xRegisterHostHook("km_fps60_held_tail_s0_2f6", &heldTailLoad<16, 0x2F6u, 3>);
         ps2xRegisterHostHook("km_fps60_held_tail_s1_2f6", &heldTailLoad<17, 0x2F6u, 3>);
+        ps2xRegisterHostHook("km_fps60_kind_hold_s0_a1", &kindStepHold<16, 5>);
+        ps2xRegisterHostHook("km_fps60_kind_hold_s0_a2", &kindStepHold<16, 6>);
+        ps2xRegisterHostHook("km_fps60_kind_hold_s1_a1", &kindStepHold<17, 5>);
+        ps2xRegisterHostHook("km_fps60_kind_hold_s1_a2", &kindStepHold<17, 6>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_a2_zero", &phaseFallThrough<6, 0>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_s0_zero", &phaseFallThrough<16, 0>);
         ps2xRegisterHostHook("km_fps60_phase_ft_a0_a1", &phaseFallThrough<4, 5>);
         ps2xRegisterHostHook("km_fps60_phase_ft_a0_v1", &phaseFallThrough<4, 3>);
         ps2xRegisterHostHook("km_fps60_phase_ft_s0_s1", &phaseFallThrough<16, 17>);

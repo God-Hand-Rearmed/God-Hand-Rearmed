@@ -11,6 +11,11 @@ doesn't go on to the jalr, and no branch lands on an "after" spot.
 
     object_dispatch_census.py <SLUS_215.03> recomp/kamite_functions.csv            the list
     object_dispatch_census.py <SLUS_215.03> recomp/kamite_functions.csv --toml     the generated block for kamite.toml
+    object_dispatch_census.py <SLUS_215.03> recomp/kamite_functions.csv --kinds [--toml]
+
+--kinds: the 8 enemy classes whose update dispatches its mode the same way (batch E, Dec 11: claude/f1-map.md "The enemy
+kinds' step hold"); they take the enemies' hold (km_fps60_kind_hold_<object>_<handler>: frame_patches.cpp kindStepHold,
+step_hold.cpp dispatchHook with Dispatch::kind) and the enemies' km_fps60_hold_handler_end.
 
 Hooks: km_fps60_obj_hold_<object register>_<handler register> (frame_patches.cpp objectStepHold), km_fps60_obj_hold_end.
 The three native Moves (om_ticks.cpp modeTick) get theirs too: tools/native/fps60_reference.py moves them into the
@@ -25,6 +30,8 @@ import rabbitizer
 CAT = rabbitizer.InstrCategory.R5900
 REG = {2: 'v0', 3: 'v1', 4: 'a0', 5: 'a1', 6: 'a2', 7: 'a3', 16: 's0', 17: 's1', 18: 's2', 19: 's3', 20: 's4'}
 LO, HI = 0x171200, 0x1C9860  # the Moves (the last one starts at HI)
+KINDS = {0x277568: 'cEm30', 0x278390: 'cEm32', 0x27BB78: 'cEm63', 0x27E0B0: 'cEm66', 0x27F1B0: 'cEm6b', 0x281968: 'cEm6c',
+         0x2856C0: 'cEma2', 0x289E38: 'cEma5'}  # their updates (natives: 0x277568, 0x2856C0, 0x289E38)
 
 
 class Elf:
@@ -57,11 +64,11 @@ def target(elf, a):
     return None
 
 
-def moves(elf, csv_path):
+def moves(elf, csv_path, kinds=False):
     out = []
     for r in csv.DictReader(open(csv_path)):
         s, e = int(r['Start'], 16), int(r['End'], 16)
-        if not LO <= s <= HI:
+        if (s not in KINDS) if kinds else not LO <= s <= HI:
             continue
         loads = [a for a in range(s, e, 4) if elf.u32(a) >> 26 == 0x24 and elf.u32(a) & 0xFFFF == 0x2F4]
         jalrs = [a for a in range(s, e, 4) if elf.u32(a) & 0xFC00003F == 0x9]
@@ -100,8 +107,26 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 1
-    found = moves(Elf(argv[0]), argv[1])
-    if '--toml' in argv:
+    kinds = '--kinds' in argv
+    found = moves(Elf(argv[0]), argv[1], kinds)
+    if kinds and len(found) != len(KINDS):
+        raise SystemExit(f'{len(found)} of the {len(KINDS)} kinds\' updates found')
+    if kinds and '--toml' in argv:
+        print(f'# 60 FPS, the enemy kinds (batch E, Dec 11, claude/f1-map.md): the enemies\' step hold at the {len(found)} enemy classes\'')
+        print('# own mode calls: before the jalr on every way into it (frame_patches.cpp kindStepHold: decide, the record, the')
+        print('# repeats and the jalr to NoOp_100318 when held), after it km_fps60_hold_handler_end. Generated: python3')
+        print('# tools/fps60/object_dispatch_census.py <SLUS_215.03> recomp/kamite_functions.csv --kinds --toml')
+        for name, s, j, obj, fn, before, after in found:
+            for a in before:
+                print(f'[[patches.hooks]] # {name} {KINDS[s]} (jalr 0x{j:X})')
+                print(f'address = "0x{a:08X}"')
+                print(f'hook = "km_fps60_kind_hold_{REG[obj]}_{REG[fn]}"')
+                print('flag = "fps60"')
+            print('[[patches.hooks]]')
+            print(f'address = "0x{after:08X}"')
+            print('hook = "km_fps60_hold_handler_end"')
+            print('flag = "fps60"')
+    elif '--toml' in argv:
         print(f'# 60 FPS, F1 (Dec 10, claude/f1-map.md): the objects\' step hold at their {len(found)} Moves\' handler calls: before the jalr on')
         print('# every way into it (frame_patches.cpp objectStepHold: decide, the record, the jalr to NoOp_100318 when held) and')
         print('# after it (km_fps60_obj_hold_end: what the handler left). Generated: python3 tools/fps60/object_dispatch_census.py')
@@ -119,7 +144,7 @@ def main(argv):
     else:
         for name, s, j, obj, fn, before, after in found:
             print(f"{name} 0x{s:X}: jalr {REG[fn]} at 0x{j:X}, object {REG[obj]}, before " + ' '.join(f'0x{a:X}' for a in before) + f", after 0x{after:X}")
-        print(f'{len(found)} Moves')
+        print(f'{len(found)} ' + ('kinds' if kinds else 'Moves'))
     return 0
 
 

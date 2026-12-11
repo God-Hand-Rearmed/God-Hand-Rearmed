@@ -2,6 +2,7 @@
 # State handlers of the enemy classes 0x285F78 .. 0x28CB90 (src/kamite/game/enemies/cls_c.cpp). The pack is the buffer s, each
 # record offset holding its own number range (offset * 16 ..), so the picked pair shows in the start call.
 fn func_002880C8 0x2880C8 em
+kind
 F 2F6:1 0 1 2 3 2 FF
 f 15B0:4 0 1 2 100 80 FFFFFFFF
 F 304 @s
@@ -9,12 +10,14 @@ r 157C18 0 1
 G s+168:4 1680..168F
 G s+16C:4 16C0..16CF
 fn func_002884E0 0x2884E0 em
+kind
 F 2F6:1 0 1 2 3 2 FF
 F 304 @s
 r 157C18 0 1
 G s+D8:4 D80..D8F
 G s+DC:4 DC0..DCF
 fn cEm00_stepGrowlWhileActive 0x287268 em
+kind
 F 2F6:1 0 1 2 3 2 FF
 f 15B0:4 0 1 2 100 80 FFFFFFFF
 f 600 f-5..5 f0 f1 f2 f10
@@ -26,6 +29,7 @@ q 31D000 f0 f0.25 f0.5 f0.99
 G s+120:4 1200..120F
 G s+124:4 1240..124F
 fn func_00287090 0x287090 em
+kind
 F 2F6:1 0 1 2 3 4 2 FF
 f 15B0:4 0 1 2 100 80 FFFFFFFF
 f 600 f-5..5 f0 f1 f2 f10
@@ -39,12 +43,15 @@ G s+114:4 1140..114F
 G s+118:4 1180..118F
 G s+11C:4 11C0..11CF
 fn cEm00_stepFadeOutAndRelease 0x288C98 em
+kind
 F 2F6:1 0 1 2 3 2 FF
 f 24C f-1..1 f0 f0.05 f0.1 f0.15 f0.0499 f0.0501 f-0.0
 fn cEm00_stepFadeOutAndReleaseB 0x28AB48 em
+kind
 F 2F6:1 0 1 2 3 2 FF
 f 24C f-1..1 f0 f0.05 f0.1 f0.15 f0.0499 f0.0501 f-0.0
 fn func_00288A58 0x288A58 em
+kind
 F 2F6:1 0 1 2 3 2 FF
 f 2F7:1 0 1 3
 F 304 @s
@@ -52,6 +59,7 @@ r 157C18 0 1
 G s+90:4 900..90F
 G s+94:4 940..94F
 fn func_00288B78 0x288B78 em
+kind
 F 2F6:1 0 1 2 3 2 FF
 f 2F7:1 0 1 3
 F 304 @s
@@ -59,6 +67,7 @@ r 157C18 0 1
 G s+130:4 1300..130F
 G s+134:4 1340..134F
 fn func_0028A9E8 0x28A9E8 em
+kind
 F 2F6:1 0 1 2 3 2 FF
 f 564:4 2A7 2AB 2A8 0 200 FFFFFFFF 2A6 2AC
 F 304 @s
@@ -68,6 +77,7 @@ G s+74:4 740..74F
 G s+98:4 980..98F
 G s+9C:4 9C0..9CF
 fn func_00288178 0x288178 em
+kind
 F 2F6:1 0 1 2 3 4 2 FF
 f 15B0:4 0 1 8 100 80 FFFFFFFF 10020
 f 54A:2 0 1 8000 FFFF 7FFF 5
@@ -80,6 +90,7 @@ G s+18C:4 18C0..18CF
 G s+90:4 900..90F
 G s+94:4 940..94F
 fn func_00287E50 0x287E50 em
+kind
 F 2F6:1 0 1 2 3 4 2 FF
 f 54A:2 0 1 2 31 32 33 34 8000 FFFF 7FFF 5
 f 258:4 0 1 80000000 FFFFFFFF
@@ -98,6 +109,7 @@ G s+16C:4 16C0..16CF
 G s+170:4 1700..170F
 G s+174:4 1740..174F
 fn func_00288660 0x288660 em
+kind
 F 2F6:1 0 1 2 3 2 FF
 f 15B0:4 0 1 80 100 FFFFFFFF
 f 5F0 0 1 2 3 A FFFFFFFF
@@ -115,6 +127,7 @@ G s+54:4 540..54F
 G s+58:4 580..58F
 G s+5C:4 5C0..5CF
 fn func_002887D0 0x2887D0 em
+kind
 F 2F6:1 0 1 2 3 2 FF
 f 2F7:1 0 1 2
 f 15B0:4 0 1 80 100 FFFFFFFF
@@ -126,6 +139,7 @@ G s+AC:4 AC0..ACF
 G s+B0:4 B00..B0F
 G s+B4:4 B40..B4F
 fn func_002865F0 0x2865F0 em
+kind
 F 2F6:1 0 1 2 3 FF
 F 304 @s
 F F0:4 @self+5D0 @a+F0 @self+5C0
@@ -142,6 +156,7 @@ r 157C18 0 1
 G s+140:4 1400..140F
 G s+144:4 1440..144F
 fn func_0028A560 0x28A560 em
+kind
 F 2F6:1 0 1 2 3 FF
 f 564:4 2A7 2AB 2A8 0 200 FFFFFFFF 2A6 2AC
 f 15A0:4 0 1 FFFFFFFF 3F800000
@@ -176,6 +191,7 @@ g a+F0:4 @a+100 @b+100 0
 g b+F0:4 @a+100 @b+100 0
 G s+C:4 C0..CF
 fn func_00288350 0x288350 em
+kind
 F 2F6:1 0 1 2 3 4 5 FF
 f 15B0:4 0 1 2 100 80 FFFFFFFF
 f 1560:1 0 1 5 FF
@@ -198,6 +214,7 @@ G s+144:4 1440..144F
 G s+48:4 480..48F
 G s+4C:4 4C0..4CF
 fn func_00286AA8 0x286AA8 em
+kind
 F 2F6:1 0 1 2 3 FF
 f 2F7:1 0 1 2 3 4 5 FF
 f 15B0:4 0 1 8 9 100 FFFFFFFF
@@ -231,6 +248,7 @@ G s+DC:4 DC0..DCF
 G s+148:4 1480..148F
 G s+14C:4 14C0..14CF
 fn cEm00_updateKnockDrift 0x2866F8 em
+kind
 F 2F6:1 0 1 2 3 4 FF
 f 15B0:4 0 1 2 8 9 40 41 FFFFFFFF
 f 1560:1 0 1 5 FF
@@ -262,6 +280,7 @@ G s+2C:4 2C0..2CF
 G s+30:4 300..30F
 G s+34:4 340..34F
 fn func_00286D10 0x286D10 em
+kind
 F 2F6:1 0 1 2 3 4 FF
 f 15B0:4 0 1 200 201 FFFFFFFF
 f 564:4 2A7 2AB 2A8 0 200 FFFFFFFF
@@ -286,6 +305,7 @@ G s+BC:4 BC0..BCF
 G s+178:4 1780..178F
 G s+17C:4 17C0..17CF
 fn cEm00_stepPatrolAttackDrop 0x285F78 em
+kind
 F 2F6:1 0 1 2 3 4 5 6 7 8 9 A B C D E FF
 f 15B0:4 0 1 4 5 40 41 44 100 FFFFFFFF
 f 618 f0 f50 f99.9 f100 f100.1 f399 f400 f401 f1000

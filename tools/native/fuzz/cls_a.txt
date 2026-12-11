@@ -1,6 +1,7 @@
 #native src/kamite/game/enemies/cls_a.cpp kamite::game::enemies::registerClsANatives
 # Enemy classes' small step handlers, group A (src/kamite/game/enemies/cls_a.cpp)
 fn func_0027C620 0x27C620 em
+kind
 F 2F6:1 0 1 2 3 4 5 6
 f 2F7:1 0 1 2 3
 F 304 @s
@@ -9,6 +10,7 @@ f 15B0 0 1 5 FFFFFFFF
 G s+28:4 100..10F
 G s+2C:4 110..11F
 fn func_0027C6D0 0x27C6D0 em
+kind
 F 2F6:1 0 1 2 3 4 5 6
 f 2F7:1 0 1 2 3
 F 304 @s
@@ -16,6 +18,7 @@ r 157C18 0 1
 G s+30:4 120..12F
 G s+34:4 130..13F
 fn func_0027C790 0x27C790 em
+kind
 F 2F6:1 0 1 2 3 4 5 6
 f 2F7:1 0 1 2 3
 F 304 @s
@@ -25,6 +28,7 @@ G s+3C:4 150..15F
 G s+40:4 160..16F
 G s+44:4 170..17F
 fn func_0027CF40 0x27CF40 em
+kind
 F 2F6:1 0 1 2 3 4 5 6
 f 2F7:1 0 1 2 3
 F 304 @s
@@ -34,6 +38,7 @@ G s+B4:4 190..19F
 G s+B8:4 1A0..1AF
 G s+BC:4 1B0..1BF
 fn func_0027CE70 0x27CE70 em
+kind
 F 2F6:1 0 1 2 3 4 5 6
 f 2F7:1 0 1 2 3
 F 304 @s
@@ -42,6 +47,7 @@ f 15D4 f0 f1.5
 G s+78:4 1C0..1CF
 G s+7C:4 1D0..1DF
 fn func_0027CA50 0x27CA50 em
+kind
 F 2F6:1 0 1 2 3 4 5 6
 f 2F7:1 0 1 2 3
 F 304 @s
@@ -53,6 +59,7 @@ G s+9C:4 210..21F
 G s+A0:4 220..22F
 G s+A4:4 230..23F
 fn func_0027C888 0x27C888 em
+kind
 F 2F6:1 0 1 2 3 4 5 6
 f 2F7:1 0 1 2 3
 F 304 @s
@@ -70,6 +77,7 @@ G s+6C:4 2D0..2DF
 G s+70:4 2E0..2EF
 G s+74:4 2F0..2FF
 fn func_00278878 0x278878 em
+kind
 F 2F6:1 0 1 2 3 4 5 6
 f 2F7:1 0 1 2 3
 F 304 @s
@@ -78,6 +86,7 @@ f 54C f0 f1 f3
 G s+1C:4 300..30F
 G s+20:4 310..31F
 fn func_00279750 0x279750 em
+kind
 F 2F6:1 0 1 2 3 4 5 6
 f 2F7:1 0 1 2 3
 F 304 @s
@@ -86,10 +95,12 @@ f 54C f0 f1 f3
 G s+C:4 320..32F
 G s+10:4 330..33F
 fn cEm00_stepFadeOutAndReleaseNoStart 0x279838 em
+kind
 F 2F6:1 0 1 2 3
 f 54C f0 f1
 f 24C f-1 f0 f0.04 f0.05 f0.06 f0.1 f0.11 f0.5 f1
 fn func_00277A48 0x277A48 em
+kind
 F 2F6:1 0 1 2 3 4 5 6
 f 2F7:1 0 1 2 3
 F 304 @s
@@ -98,6 +109,7 @@ r 2DDAB0 0 1 5
 G s+54:4 340..34F
 G s+58:4 350..35F
 fn func_00277858 0x277858 em
+kind
 F 2F6:1 0 1 2 3 4 5
 F 304 @s
 r 157C18 0 1
@@ -112,6 +124,7 @@ G s+68:4 370..37F
 G s+C:4 380..38F
 G s+10:4 390..39F
 fn func_00277B18 0x277B18 em
+kind
 F 2F6:1 0 1 2 3
 F 304 @s
 r 157C18 0 1
@@ -123,6 +136,7 @@ g b+F0:4 @self+5D0 @b+F0
 G s+14:4 3A0..3AF
 G s+18:4 3B0..3BF
 fn func_00277C48 0x277C48 em
+kind
 F 2F6:1 0 1 2 3
 F 304 @s
 r 157C18 0 1
@@ -130,6 +144,7 @@ r 2DDAB0 0 @a @b
 G s+5C:4 3C0..3CF
 G s+60:4 3D0..3DF
 fn func_00277D38 0x277D38 em
+kind
 F 2F6:1 0 1 2 3 4
 F 304 @s
 r 157C18 0 1
@@ -140,6 +155,7 @@ G s+10:4 3F0..3FF
 G s+6C:4 400..40F
 G s+70:4 410..41F
 fn func_00278690 0x278690 em
+kind
 F 2F6:1 0 1 2 3 4
 f 2F7:1 0 1 2
 F 304 @s
@@ -152,6 +168,7 @@ G s+14:4 440..44F
 G s+18:4 450..45F
 f 618 f0 f224 f224.9 f225 f225.1 f300
 fn func_00278C30 0x278C30 em
+kind
 F 2F6:1 0 1 2 3 4
 f 2F7:1 0 1 2
 F 304 @s
@@ -166,6 +183,7 @@ g 586A7C:4 0 @a @b
 g a+2F4:1 0 1 2
 g b+2F4:1 0 1 2
 fn func_0027C460 0x27C460 em
+kind
 F 2F6:1 0 1 2 3
 F 304 @s
 r 157C18 0 1
@@ -176,6 +194,7 @@ f 5A8 f0.5 f1 f2
 G s+C0:4 460..46F
 G s+C4:4 470..47F
 fn func_0027C2B8 0x27C2B8 em
+kind
 F 2F6:1 0 1 2 3
 f 2F7:1 0 1 2
 F 304 @s
@@ -192,6 +211,7 @@ G s+1C:4 490..49F
 G s+20:4 4A0..4AF
 G s+24:4 4B0..4BF
 fn func_00278940 0x278940 em
+kind
 F 2F6:1 0 1 2 3
 f 2FC:1 0 1 2 3 4 5 6 7 8 9 A FF
 F 304 @s
@@ -216,6 +236,7 @@ f 58C f-1..1
 G s+24:4 4C0..4CF
 G s+28:4 4D0..4DF
 fn func_0027CB58 0x27CB58 em
+kind
 F 2F6:1 0 1 2 3 4 5 6 7 8 9
 f 3AC:2 0 1 2 3 4 FFFF
 f 56A:2 0 1 FFFF
@@ -243,6 +264,7 @@ G s+DC:4 530..53F
 G s+A8:4 540..54F
 G s+AC:4 550..55F
 fn func_00277568 0x277568 em
+hold
 F 2F4:1 0 1 2 3 4 5 6 7 8 9 A B C D
 F 304 @s
 g 747A78 0 40000000 80000000 C0000000 1
@@ -286,6 +308,7 @@ g 3BFAC8:2 0 10 FFF0
 g 3BFAD0:2 0 10 FFF0
 
 fn cEm00_stepWatchTargetAttack 0x27BFA8 em
+kind
 F 2F6:1 0 1 2
 F 304 @s
 f 1560 0 1 4 FFFFFFFF
@@ -322,6 +345,7 @@ w 30A2B0 0 16
 G s+10:4 560..56F
 G s+14:4 570..57F
 fn cEm00_stepCirclePlayer 0x278E18 em
+kind
 F 2F6:1 0 1 2 3 4 5 6
 F 304 @s
 g 586A7C:4 @a 0 @b
