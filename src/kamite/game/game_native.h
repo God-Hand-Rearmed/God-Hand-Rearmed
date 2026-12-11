@@ -4,12 +4,14 @@
 // the native's env, retail's cycle charges as marked lines, and the return to the guest caller.
 
 #include "kamite/game/frame_rate.h"
+#include "kamite/game/step_hold.h"
 #include "kamite/game/view/view.h"
 #include "kamite/game_layout.h"
 #include "kamite/native/ee_ctx.h"
 #include "kamite/native/native_function.h"
 
 #include <initializer_list>
+#include <type_traits>
 
 namespace kamite::game
 {
@@ -22,6 +24,22 @@ namespace kamite::game
     {
         constexpr uint32_t counter = GameWork::address(GameWork::kFrameCount) & PS2_RAM_MASK;
         return ee::read32(env, counter);
+    }
+
+    // The step hold is told of a phase (`phase`) or step store that runs straight on into the new state (km_fps60_phase_ft_*,
+    // km_fps60_step_ft_*, F1): the update after it isn't held. Leaf natives; handler.h's stepInto / phaseInto.
+    template <class Env>
+    KM_NATIVE_INLINE void fallInto(Env &env, uint32_t self, uint8_t value, bool phase)
+    {
+        if constexpr (std::is_same_v<Env, kamite::native::RealEnv>)
+            if (rate::k() > 1u)
+                rate::hold::fallThroughStored(env.ram, self, value, phase);
+    }
+    // A handler's state as its dispatch reads it: 0xFF on a held update's tail (F1, step_hold.h tailHandler: the switch is
+    // skipped, the work after it runs; km_fps60_held_tail_*).
+    KM_NATIVE_INLINE uint8_t dispatchState(uint32_t self, uint8_t value)
+    {
+        return rate::k() > 1u && rate::hold::heldTail(self) ? uint8_t{0xFF} : value;
     }
     template <class Env>
     KM_NATIVE_INLINE bool tick(Env &env)

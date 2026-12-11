@@ -3,7 +3,7 @@
 //                elsewhere; src/cod/00173e60.c)
 //   phase wait   func_00194CB0: a phase that ends at once and notes itself (src/cod/00194cb0.c)
 //   mode tick    an object's update: its timer, then its mode's handler from a table of four (src/cod/0013d698.c,
-//                0018ef58.c, 00138358.c)
+//                0018ef58.c, 00138358.c); at k > 1 the objects' step hold decides at the handler's call (F1)
 //   shakes       a height or an angle jittered by fRand1_1 for a while, then put back (src/cod/00173258.c, 001aef40.c,
 //                0017aeb0.c, 001810a0.c)
 //
@@ -67,6 +67,7 @@ namespace kamite::game::objects
             if (self.phase() == 0u)
             {
                 timer = 15;
+                fallInto(env, ee::u32(ctx, ee::a0), uint8_t{1}, true); // [fr] F1: runs on into phase 1
                 self.phase() = 1;
                 self.step() = 0;
                 self.stepArg() = 0;
@@ -99,6 +100,7 @@ namespace kamite::game::objects
             if (self.step() == 0u)
             {
                 timer = 0;
+                fallInto(env, ee::u32(ctx, ee::a0), uint8_t{1}, false); // [fr] F1: runs on into step 1
                 self.step() = 1;
                 self.stepArg() = 0;
             }
@@ -183,7 +185,23 @@ namespace kamite::game::objects
                 object += static_cast<uint32_t>(static_cast<int32_t>(h.template mem<int16_t>(slot)));
                 handler = h.method(slot);
             }
+            const bool stepHold = rate::k() > 1u; // [fr] F1: the objects' step hold at the handler's call (kamite/game/step_hold.h)
+            if (stepHold)
+            {
+                const rate::hold::ObjectDispatch d{h.self, h.template field<uint32_t>(rate::hold::kState), frameCounter(env)};
+                const bool held = rate::hold::decideObject(d);
+                const bool tail = held && rate::hold::tailHandler(handler);
+                if constexpr (Prop<Env>::kReal)
+                    rate::hold::beginObject(d, held, tail);
+                if (held && !tail)
+                    handler = rate::hold::kNoOp;
+                if constexpr (Prop<Env>::kReal)
+                    rate::hold::upkeep(d.counter);
+            }
             h.callPointer(handler, c.address + 0x104u, object);
+            if constexpr (Prop<Env>::kReal)
+                if (stepHold)
+                    rate::hold::objectHandlerEnd(env.ram);
 
             if (c.skipActor == 0u || h.obj().actorId() != c.skipActor)
                 h.call(kPostA, c.raPostA, {h.s(), word(0u)});

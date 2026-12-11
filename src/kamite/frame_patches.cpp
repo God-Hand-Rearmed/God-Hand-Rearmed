@@ -575,6 +575,29 @@ namespace kamite
         {
             game::rate::hold::fallThroughStored(rdram, GPR_U32(ctx, Base), static_cast<uint8_t>(GPR_U32(ctx, Val)));
         }
+        // F1 (Dec 10, claude/f1-map.md): the objects' step hold, the step hold's object half (kamite/game/step_hold.h
+        // "objects"). Before a Move's jalr (the object in ObjReg, the handler in FnReg; the generated block in kamite.toml),
+        // after it, and the phase stores that run straight on into the new phase (tools/fps60/fallthrough_census.py).
+        template <int ObjReg, int FnReg>
+        void objectStepHold(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            game::rate::hold::objectDispatchHook(rdram, ctx, ObjReg, FnReg);
+        }
+        void objectHandlerEnd(uint8_t *rdram, R5900Context *, PS2Runtime *) { game::rate::hold::objectHandlerEnd(rdram); }
+        // A held update's tail (step_hold.h tailHandler): the handler's state load `lbu Dst,Offset(Base)` before its switch reads
+        // 0xFF (out of range: the switch is skipped, the work after it runs), for this object's held update only.
+        template <int Base, uint32_t Offset, int Dst>
+        void heldTailLoad(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            const uint32_t obj = GPR_U32(ctx, Base);
+            const uint8_t state = ram8(rdram, (obj + Offset) & PS2_RAM_MASK);
+            SET_GPR_U32(ctx, Dst, game::rate::hold::heldTail(obj) ? 0xFFu : state);
+        }
+        template <int Base, int Val>
+        void phaseFallThrough(uint8_t *rdram, R5900Context *ctx, PS2Runtime *) // before sb Val,0x2F5(Base)
+        {
+            game::rate::hold::fallThroughStored(rdram, GPR_U32(ctx, Base), static_cast<uint8_t>(GPR_U32(ctx, Val)), true);
+        }
         void moveMotionCalled(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
             game::rate::hold::motionCalled(rdram, 0, GPR_U32(ctx, 4), ctx->f[12]);
@@ -2701,18 +2724,31 @@ namespace kamite
             SET_GPR_S32(ctx, Dst, skipFrame(rdram) ? 0 : value);
         }
 
-        // A one-update phase (F1's kind, Dec 10: claude/suspicions-map.md): a state that does its work and moves on in one
-        // update (a break's shatter, its release, a hit's last step back to mode 0) ran on the second half of the 30 FPS frame
-        // whose tick entered it, so what followed came half a 30 FPS frame early, every such phase adding to it (a break's
-        // release 1.5 frames early). The state byte's `lbu Dst,Offset(Base)` before the dispatch reads 0xFF (out of range:
-        // the switch is skipped, the code after it, the debris' moves, still runs) for a state in Mask on the updates after the
-        // tick: the phase waits for the next tick, as at 30. The 60 FPS reference of the object natives' `held()` lines.
-        template <int Base, uint32_t Offset, int Dst, uint32_t Mask>
-        void onceOnTick(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        // F5 (Dec 10, claude/f1-map.md): the rockers (func_0018F618 cOmRocker, func_001A6310 cOmRockerLow) with real sub-steps,
+        // the 60 FPS reference of om_more.cpp's rock(): the swing's angle takes vel / k every update, the frame's discrete work
+        // (the decay x 0.9, the timer, the turn round or the end) is the frame's last update's. Before, the whole swing ran
+        // every update (~1.8x as far at 60).
+        // The swing's first update (phase 0 ran this update and fell through into the swing: its phase_ft observer's record) takes
+        // the frame's share so far (rate::shareTo).
+        void rockerSwing(uint8_t *rdram, R5900Context *ctx, PS2Runtime *) // replaces add.s f12,f0,f12 (the object in s0)
         {
-            const uint8_t state = ram8(rdram, (GPR_U32(ctx, Base) + Offset) & PS2_RAM_MASK);
-            const bool gated = state < 32u && ((Mask >> state) & 1u) != 0u && skipFrame(rdram);
-            SET_GPR_U32(ctx, Dst, gated ? 0xFFu : state);
+            const auto &ft = game::rate::hold::state().fallThrough;
+            const auto it = ft.find(GPR_U32(ctx, 16));
+            const bool entry = it != ft.end() && it->second.phase && it->second.step == 1u &&
+                               it->second.counter == game::rate::hold::counterNow(rdram);
+            const float share = entry ? game::rate::shareTo(game::rate::subStep(rdram)) : game::rate::perUpdate();
+            const float add = game::rate::k() > 1u ? FPU_MUL_S(ctx->f[12], share) : ctx->f[12];
+            ctx->f[12] = FPU_ADD_S(ctx->f[0], add);
+        }
+        void rockerDecay(uint8_t *rdram, R5900Context *ctx, PS2Runtime *) // replaces mul.s f2,f2,f1
+        {
+            if (lastUpdate(rdram))
+                ctx->f[2] = FPU_MUL_S(ctx->f[2], ctx->f[1]);
+        }
+        void rockerTimer(uint8_t *rdram, R5900Context *ctx, PS2Runtime *) // replaces addiu v0,v0,-1
+        {
+            const int32_t v = static_cast<int32_t>(GPR_U32(ctx, 2));
+            SET_GPR_S32(ctx, 2, lastUpdate(rdram) ? static_cast<int32_t>(static_cast<uint32_t>(v) - 1u) : v);
         }
 
         // The 1 -> 0 step (Nov 7 census of the 472 countdown hooks, claude/countdown-step.md): the frame-rate module's
@@ -2957,18 +2993,10 @@ namespace kamite
         ps2xRegisterHostHook("km_fps60_dograce_cd_s0_c", &countdownLoadExact<16, 0xCu, 2, 4>);
         ps2xRegisterHostHook("km_fps60_dograce_cd_s1_10", &countdownLoadExact<17, 0x10u, 2, 4>);
         ps2xRegisterHostHook("km_fps60_dograce_payout_gate", &stateTickGate<17, 0x8u, 3, 0x8u>); // the results' payout: lw v1,8(s1)
-        ps2xRegisterHostHook("km_fps60_tick_only_s0_606", &tickOnlyLoad<16, 0x606u, 2, 2>); // cOl1b's shake: lh v0,0x606(s0) at 0x17AEC4
-        // the one-update phases (onceOnTick): lbu v1 of +0x2F5 (phase) / +0x2F6 (step), the states in the mask wait for the tick
-        ps2xRegisterHostHook("km_fps60_once_s2_2f5_48", &onceOnTick<18, 0x2F5u, 3, 0x48u>);
-        ps2xRegisterHostHook("km_fps60_once_s2_2f5_24", &onceOnTick<18, 0x2F5u, 3, 0x24u>);
-        ps2xRegisterHostHook("km_fps60_once_s2_2f5_08", &onceOnTick<18, 0x2F5u, 3, 0x8u>);
-        ps2xRegisterHostHook("km_fps60_once_s1_2f5_08", &onceOnTick<17, 0x2F5u, 3, 0x8u>);
-        ps2xRegisterHostHook("km_fps60_once_s1_2f5_12", &onceOnTick<17, 0x2F5u, 3, 0x12u>);
-        ps2xRegisterHostHook("km_fps60_once_s0_2f5_08", &onceOnTick<16, 0x2F5u, 3, 0x8u>);
-        ps2xRegisterHostHook("km_fps60_once_s0_2f6_20", &onceOnTick<16, 0x2F6u, 3, 0x20u>);
-        ps2xRegisterHostHook("km_fps60_once_s1_2f6_04", &onceOnTick<17, 0x2F6u, 3, 0x4u>);
-        ps2xRegisterHostHook("km_fps60_once_s1_2f5_20", &onceOnTick<17, 0x2F5u, 3, 0x20u>);
-        ps2xRegisterHostHook("km_fps60_once_a0_2f5_04", &onceOnTick<4, 0x2F5u, 3, 0x4u>);
+        ps2xRegisterHostHook("km_fps60_tick_only_s0_606", &tickOnlyLoad<16, 0x606u, 2, 2>);
+        ps2xRegisterHostHook("km_fps60_rocker_swing", &rockerSwing);
+        ps2xRegisterHostHook("km_fps60_rocker_decay", &rockerDecay);
+        ps2xRegisterHostHook("km_fps60_rocker_timer", &rockerTimer); // cOl1b's shake: lh v0,0x606(s0) at 0x17AEC4
         ps2xRegisterHostHook("km_fps60_r505_cd_s2_0", &countdownLoadAll<18, 0x0u>); // raised at 0 too
         ps2xRegisterHostHook("km_fps60_r501_cd_s1_18", &countdownLoadExact<17, 0x18u, 2, 4>);
         ps2xRegisterHostHook("km_fps60_r501_cd_s0_70", &countdownLoadExact<16, 0x70u, 2, 4>);
@@ -3227,6 +3255,31 @@ namespace kamite
         ps2xRegisterHostHook("km_fps60_step_ft_s3_v0", &stepFallThrough<19, 2>);
         ps2xRegisterHostHook("km_fps60_step_ft_s3_v1", &stepFallThrough<19, 3>);
         ps2xRegisterHostHook("km_fps60_step_ft_a0_v0", &stepFallThrough<4, 2>);
+        ps2xRegisterHostHook("km_fps60_step_ft_s1_s0", &stepFallThrough<17, 16>);
+        ps2xRegisterHostHook("km_fps60_step_ft_s1_zero", &stepFallThrough<17, 0>);
+        ps2xRegisterHostHook("km_fps60_obj_hold_s0_a2", &objectStepHold<16, 6>);
+        ps2xRegisterHostHook("km_fps60_obj_hold_s0_a1", &objectStepHold<16, 5>);
+        ps2xRegisterHostHook("km_fps60_obj_hold_s1_a2", &objectStepHold<17, 6>);
+        ps2xRegisterHostHook("km_fps60_obj_hold_s2_a2", &objectStepHold<18, 6>);
+        ps2xRegisterHostHook("km_fps60_obj_hold_end", &objectHandlerEnd);
+        ps2xRegisterHostHook("km_fps60_held_tail_s0_2f5", &heldTailLoad<16, 0x2F5u, 3>);
+        ps2xRegisterHostHook("km_fps60_held_tail_s1_2f5", &heldTailLoad<17, 0x2F5u, 3>);
+        ps2xRegisterHostHook("km_fps60_held_tail_s2_2f5", &heldTailLoad<18, 0x2F5u, 3>);
+        ps2xRegisterHostHook("km_fps60_held_tail_a0_2f5", &heldTailLoad<4, 0x2F5u, 3>);
+        ps2xRegisterHostHook("km_fps60_held_tail_s0_2f6", &heldTailLoad<16, 0x2F6u, 3>);
+        ps2xRegisterHostHook("km_fps60_held_tail_s1_2f6", &heldTailLoad<17, 0x2F6u, 3>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_a0_a1", &phaseFallThrough<4, 5>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_a0_v1", &phaseFallThrough<4, 3>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_s0_s1", &phaseFallThrough<16, 17>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_s0_v0", &phaseFallThrough<16, 2>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_s0_v1", &phaseFallThrough<16, 3>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_s1_a1", &phaseFallThrough<17, 5>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_s1_s0", &phaseFallThrough<17, 16>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_s1_s2", &phaseFallThrough<17, 18>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_s1_v0", &phaseFallThrough<17, 2>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_s1_v1", &phaseFallThrough<17, 3>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_s2_s0", &phaseFallThrough<18, 16>);
+        ps2xRegisterHostHook("km_fps60_phase_ft_s2_v0", &phaseFallThrough<18, 2>);
         game::enemies::registerEnemySteps();
         ps2xRegisterHostHook("km_fps60_hold_null_rotation", &nullRotationCalled);
         ps2xRegisterHostHook("km_fps60_hold_null_speed", &nullSpeedCalled);

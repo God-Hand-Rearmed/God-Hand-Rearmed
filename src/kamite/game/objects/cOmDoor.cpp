@@ -78,6 +78,7 @@ namespace kamite::game::objects
                     env.callGuest(ctx, kSeCall, Ra{fnAddress + 0x68u}, false, 8, 0);
                 }
                 self.stepArg() = 0;
+                fallInto(env, selfAddr, uint8_t{1}, false); // [fr] F1: runs on into it
                 self.step() = 1;
                 [[fallthrough]];
             case 1:

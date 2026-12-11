@@ -17,6 +17,11 @@ namespace kamite::game::rate
     // A 30 FPS frame's share of one update: 1 / k, rounded to nearest (the game thread rounds toward zero).
     float perUpdate();
 
+    // A 30 FPS frame's share from its start to the end of update `sub` (0 .. k - 1): (sub + 1) / k, rounded to nearest. A
+    // state's first update takes the share of the frame's updates it came too late for (F5's rockers: entered on a second
+    // half, the swing takes the whole frame's step; k = 2: 1 / 2 on a tick, 1 on a second half).
+    float shareTo(uint32_t sub);
+
     // A factor applied every 30 FPS frame (x *= f), as one update's share: f^(1/k), so k updates multiply by f.
     float root(float f);
     // A pull toward a target every 30 FPS frame (x += (target - x) a), as one update's share: 1 - (1 - a)^(1/k).

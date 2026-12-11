@@ -9,6 +9,7 @@
 #include "runtime/ps2_save_state.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -49,6 +50,20 @@ namespace kamite::game::rate
     {
         static constexpr float kShare[9] = {1.0f, 1.0f, 1.0f / 2.0f, 1.0f / 3.0f, 1.0f / 4.0f, 1.0f / 5.0f, 1.0f / 6.0f, 1.0f / 7.0f, 1.0f / 8.0f};
         return g_k < 9u ? kShare[g_k] : 1.0f / static_cast<float>(g_k);
+    }
+
+    float shareTo(uint32_t sub)
+    {
+        // (n / k) folded at build time, as perUpdate's table (the game thread rounds toward zero at run time)
+        static constexpr auto kShares = [] {
+            std::array<std::array<float, 9>, 9> t{};
+            for (uint32_t k = 1; k < 9u; ++k)
+                for (uint32_t n = 1; n <= k; ++n)
+                    t[k][n] = static_cast<float>(static_cast<double>(n) / static_cast<double>(k));
+            return t;
+        }();
+        const uint32_t n = sub + 1u < g_k ? sub + 1u : g_k;
+        return n == g_k ? 1.0f : g_k < 9u ? kShares[g_k][n] : static_cast<float>(n) / static_cast<float>(g_k);
     }
 
     float root(float f)

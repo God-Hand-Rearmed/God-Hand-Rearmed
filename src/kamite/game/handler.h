@@ -190,12 +190,16 @@ namespace kamite::game
         // frame's second update isn't held). A plain obj().step() store: the next update starts the step.
         void stepInto(uint8_t step) const
         {
-            if constexpr (kReal)
-                if (rate::k() > 1u)
-                    rate::hold::fallThroughStored(env.ram, self, step);
+            fallInto(env, self, step, false);
             obj().step() = step;
         }
         void nextStepInto() const { stepInto(static_cast<uint8_t>(obj().step() + 1u)); }
+        // phase = `phase`, where the code runs straight on into that phase (an object's: km_fps60_phase_ft_*, F1).
+        void phaseInto(uint8_t phase) const
+        {
+            fallInto(env, self, phase, true);
+            obj().phase() = phase;
+        }
         void nextStep() const { obj().step() = static_cast<uint8_t>(obj().step() + 1u); }
 
         // mode / phase / step / stepArg = 0: back to the object's neutral state

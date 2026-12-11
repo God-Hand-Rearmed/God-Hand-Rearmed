@@ -2,19 +2,21 @@
 """The state changes that run straight on into the new step (claude/fps60-notes.md family 10, Nov 29; by paths since Dec 7).
 
 A handler often sets things up in one step, stores the next step in +0x2F6 and runs on into that step's code in the same
-frame (setup step 2k, run step 2k + 1), or picks its first step just before it dispatches. At 30 that frame is the new
+frame (setup step 2k, run step 2k + 1), or picks its first step just before it dispatches. The objects' handlers (F1, Dec 10:
+claude/f1-map.md; their Moves hold an object the same way) do it with steps and with phases (+0x2F5). At 30 that frame is the new
 step's first; at 60 the step hold (src/kamite/game/step_hold.h) would hold the next update, and the new step would lose
 half a 30 FPS frame of its own work (a turn or a timer by the rate, a move: an enemy's 0.39 m drop, half of a 22.5 degree turn).
 
 Walks every path of each handler with the step known: from the entry, which gives each step's first block (jump tables,
 compare trees and plain ifs alike), and on from each `sb rX,0x2F6(object)`: "must" = every path to the return runs the new
-step's block, "no" = none does ("may" has not come up). Branches on anything else are followed both ways.
+step's block, "no" = none does, "may" = some do (READ_MUST: the ones read by hand as "must"). Branches on anything else are followed both ways.
 
     fallthrough_census.py <SLUS_215.03> recomp/kamite_functions.csv recomp/kamite.toml [0x<function>]   the list
     fallthrough_census.py <SLUS_215.03> recomp/kamite_functions.csv recomp/kamite.toml --toml           the generated block
 
---toml prints the [[patches.hooks]] block (an observer before each store: frame_patches.cpp stepFallThrough). A store that
-several steps share is listed only when each of them runs on. Needs rabbitizer (pip install rabbitizer).
+--toml prints the [[patches.hooks]] block (an observer before each store: frame_patches.cpp stepFallThrough / phaseFallThrough;
+--toml objects: only the objects' block, --toml enemies: only Gene's and the enemies'). A store that several steps share is
+listed only when each of them runs on. Needs rabbitizer (pip install rabbitizer).
 """
 import csv, os, re, struct, sys
 import rabbitizer
@@ -238,8 +240,14 @@ def functions(path):
         except (ValueError, IndexError): pass
     return sorted(out)
 
-RANGES = ((0x10A000, 0x128000, "Gene's states"), (0x208000, 0x290000, "the common enemy code"))
-REG = {16: 's0', 17: 's1', 18: 's2', 19: 's3', 2: 'v0', 3: 'v1', 4: 'a0', 5: 'a1'}
+# (start, end, label, the state byte: 0x2F6 the step, 0x2F5 the phase, the toml group)
+RANGES = ((0x10A000, 0x128000, "Gene's states", 0x2F6, 'enemies'), (0x208000, 0x290000, "the common enemy code", 0x2F6, 'enemies'),
+          (0x170000, 0x1D0000, "the objects' steps", 0x2F6, 'objects'), (0x170000, 0x1D0000, "the objects' phases", 0x2F5, 'objects'))
+# "may" read by hand as "must": every path runs the new state's code, but one enters it past its first block.
+READ_MUST = {
+    0x1BF200: "func_001BEBA0 phase 3 -> 4: the beql at 0x1BF208 runs phase 4's first load (lw +0x60C) in its delay slot",
+}
+REG = {0: 'zero', 16: 's0', 17: 's1', 18: 's2', 19: 's3', 2: 'v0', 3: 'v1', 4: 'a0', 5: 'a1'}
 
 
 def main(argv):
@@ -251,10 +259,16 @@ def main(argv):
     if os.path.exists(ref):
         with open(ref, newline='') as f:
             patches += f.read()
-    have = set(int(x, 16) for x in re.findall(r'address = "(0x[0-9A-Fa-f]+)"\r?\nhook = "km_fps60_step_ft', patches))
+    have = set(int(x, 16) for x in re.findall(r'address = "(0x[0-9A-Fa-f]+)"\r?\nhook = "km_fps60_(?:step|phase)_ft', patches))
     toml = '--toml' in argv
+    group = argv[argv.index('--toml') + 1] if toml and argv.index('--toml') + 1 < len(argv) else None
     only = [int(x, 16) for x in argv[3:] if x.startswith('0x')]
-    for lo, hi, label in RANGES:
+    global STEP
+    for lo, hi, label, field, grp in RANGES:
+        if group and group != grp:
+            continue
+        STEP = field
+        kind = 'step' if field == 0x2F6 else 'phase'
         rows, sites = [], []
         for start, end, name in fns:
             if not lo <= start < hi or only and start not in only:
@@ -268,14 +282,14 @@ def main(argv):
                 by.setdefault(a, {})[v] = 'must' if k == {'hit'} else 'may' if 'hit' in k else 'no'
             for a, v in sorted(by.items()):
                 rows.append(f"{name} 0x{a:X} " + ', '.join(f'-> {t} {k}' for t, k in v.items()) + ('' if a not in have else ' (hooked)'))
-                if set(v.values()) == {'must'}:
+                if set(v.values()) == {'must'} or a in READ_MUST:
                     sites.append((a, start, '/'.join(map(str, sorted(v))), *regs[a]))
         if toml:
             print(f"# {label}: {len(sites)} stores")
             for a, f, t, base, val in sites:
-                print(f"[[patches.hooks]] # func_{f:08X} -> step {t}")
+                print(f"[[patches.hooks]] # func_{f:08X} -> {kind} {t}")
                 print(f'address = "0x{a:08X}"')
-                print(f'hook = "km_fps60_step_ft_{REG[base]}_{REG[val]}"')
+                print(f'hook = "km_fps60_{kind}_ft_{REG[base]}_{REG[val]}"')
                 print('flag = "fps60"')
         else:
             print('\n'.join(rows))

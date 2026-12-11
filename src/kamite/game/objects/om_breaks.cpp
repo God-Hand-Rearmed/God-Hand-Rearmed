@@ -271,6 +271,7 @@ namespace kamite::game::objects
                     call(kBreakFlags, 0x1BE244u, {s()});
                     setTimer(b.timer, b.wide, static_cast<uint32_t>(b.wait)); // before the effect, as retail
                     effect(0x1BE26Cu, 0x241u, 1u);
+                    fallInto(env, this->self, uint8_t{1}, true); // [fr] F1: runs on into the wait
                     phase(1);
                     return true;
                 case Start::Crusher:
@@ -287,6 +288,8 @@ namespace kamite::game::objects
                     break;
                 }
                 setTimer(b.timer, b.wide, static_cast<uint32_t>(b.wait));
+                if (b.start != Start::Slide)
+                    fallInto(env, this->self, uint8_t{1}, true); // [fr] F1: runs on into the wait (a slide's phase 1 waits for the next update)
                 phase(1);
                 return true;
             }
@@ -415,7 +418,7 @@ namespace kamite::game::objects
 
             void run(const Break &b)
             {
-                const uint32_t now = obj().phase();
+                const uint32_t now = dispatchState(self, obj().phase()); // [fr] F1: 0xFF on a held update's tail
                 const bool slides = b.start == Start::Slide;
                 if (now == 0u)
                 {
@@ -424,8 +427,7 @@ namespace kamite::game::objects
                 }
                 else if (slides && now == 1u)
                 {
-                    if (!this->held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
-                        phase(2);
+                    phase(2);
                 }
                 else if (slides && now == 5u)
                     slide(b);
@@ -435,8 +437,7 @@ namespace kamite::game::objects
                     fade(b);
                 else if (now == b.waitPhase + 2u)
                 {
-                    if (!this->held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
-                        phase(b.nextMode, 0);
+                    phase(b.nextMode, 0);
                 }
                 if (b.start == Start::Virtual)
                     flyCountedPieces(b.pieces);
@@ -474,12 +475,13 @@ namespace kamite::game::objects
             void press()
             {
                 const auto hits = this->template field<uint8_t>(kPressHits);
-                switch (static_cast<uint8_t>(obj().step()))
+                switch (dispatchState(self, obj().step())) // [fr] F1: 0xFF on a held update's tail
                 {
                 case 0:
                     if (const uint32_t p = part(2u); p != 0u)
                         this->template field<float>(kPressRestY) = static_cast<float>(partY(p));
                     setTimer(kPressTimer, false, 30u);
+                    fallInto(env, self, uint8_t{1}, false); // [fr] F1: runs on into step 1
                     pressStep(1, 0);
                     [[fallthrough]];
                 case 1:
@@ -506,8 +508,7 @@ namespace kamite::game::objects
                         pressStep(5, 0);
                     break;
                 case 5:
-                    if (!this->held()) // [fr] a one-update phase runs on the tick (km_fps60_once_*; Dec 10, claude/suspicions-map.md)
-                        phase(this->template field<uint8_t>(kPressNext));
+                    phase(this->template field<uint8_t>(kPressNext));
                     break;
                 default:
                     break;

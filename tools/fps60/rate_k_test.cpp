@@ -96,6 +96,10 @@ namespace
             rate::setK(k);
             CHECK(rate::perUpdate() == 1.0f / static_cast<float>(k), "k %u perUpdate %a", k, static_cast<double>(rate::perUpdate()));
             CHECK(std::bit_cast<uint32_t>(rate::perUpdate()) != 0x3EAAAAAAu, "k %u: 1/3 rounded toward zero", k);
+            for (uint32_t sub = 0; sub < k; ++sub) // shareTo: (sub + 1) / k, nearest; the last update's is 1, the first's perUpdate()
+                CHECK(rate::shareTo(sub) == static_cast<float>(static_cast<double>(sub + 1u) / static_cast<double>(k)) &&
+                          (sub + 1u < k || rate::shareTo(sub) == 1.0f) && (sub != 0u || rate::shareTo(sub) == rate::perUpdate()),
+                      "k %u sub %u shareTo %a", k, sub, static_cast<double>(rate::shareTo(sub)));
         }
     }
 

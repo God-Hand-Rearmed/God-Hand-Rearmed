@@ -465,6 +465,10 @@ namespace kamite::native_fuzz
             static R5900Context base{};
             for (int half = first; half <= last; ++half)
             {
+                // The update's start as the game has it (frame_patches frameStart, before the counter goes up): the step hold
+                // notes the objects' states as the update begins (F1).
+                write(counterAt(), even + static_cast<uint32_t>(half) - 1u, 4);
+                hold::frameStart(g_ram);
                 write(counterAt(), even + static_cast<uint32_t>(half), 4);
                 R5900Context ctx = base;
                 g_state = c.seed + 99u + static_cast<uint64_t>(half);

@@ -27,7 +27,7 @@ namespace kamite::audio::cri_native
     // live (K's go, Dec 10); shadow / live (1) / 0; off whenever KAMITE_NATIVE_AUDIO is.
     // KAMITE_NATIVE_AUDIO_RPC (hidden, step 1b part 3: the SIF RPC server f_0720 and the handlers the game calls that stay
     // in the module's memory: DTX open / close, SJX create / destroy / init, IOPRNA create / destroy / init, SJUNI create,
-    // ring destroy; 0x40C..0x40F (kernel / libsd) run the module's code): unset = shadow in dev replays (replaying), off
+    // ring destroy; 0x40C..0x40F (kernel / libsd) run the module's code): unset = live in dev replays (replaying), off
     // in play; shadow / live (1) / 0; its shadow also compares the reply (the RPC buffer).
     void install(const char *output, const char *header, bool replaying);
 

@@ -39,7 +39,17 @@ namespace kamite::game::rate::hold
     {
         uint32_t counter = 0;
         uint8_t step = 0;
+        bool phase = false; // objects (F1): a phase store (+0x2F5) that runs on into the new phase; `step` is the phase
         bool operator==(const StepFallThrough &) const = default;
+    };
+    // An object's state as its last dispatch saw it (F1, Dec 10: claude/f1-map.md): the state at the dispatch, the state
+    // the handler left (`after`), the state when the next update began (`begun`, frameStart; `seen`: read).
+    struct ObjectStep
+    {
+        uint32_t state = 0, counter = 0, after = 0, begun = 0;
+        bool seen = false;
+        bool held = false; // k > 2: held, so the rest of its 30 FPS frame is too
+        bool operator==(const ObjectStep &) const = default;
     };
     // A button-action request a handler made (func_1F7858 / func_1F7900 / cCollisionSolidManage_SetActive) and its
     // a0..a3, t0..t2.
@@ -141,9 +151,14 @@ namespace kamite::game::rate::hold
         bool geneShown = false;
         uint32_t geneAim[2] = {};
         uint32_t geneAtStart = 0; // Gene's state when the update began (he updates first: a later change of it is his own)
+        std::unordered_map<uint32_t, ObjectStep> objects; // F1: the objects' dispatches
+        uint32_t objectStack[8] = {};                      // the object whose handler runs (held updates too)
+        bool objectTail[8] = {};                           // ... held, its handler run for its tail only (heldTail)
+        int objectDepth = 0;
         bool operator==(const State &o) const
         {
             bool same = step == o.step && fallThrough == o.fallThrough && moves == o.moves && flags == o.flags &&
+                        objects == o.objects && objectDepth == o.objectDepth &&
                         handlerDepth == o.handlerDepth && holdCalling == o.holdCalling &&
                         press == o.press &&
                         slowRateAt == o.slowRateAt && slowRateManager == o.slowRateManager &&
@@ -151,7 +166,8 @@ namespace kamite::game::rate::hold
                         geneFlagsObj == o.geneFlagsObj && geneFlagsAt == o.geneFlagsAt &&
                         geneFlagsBefore == o.geneFlagsBefore && geneFlagsAdded == o.geneFlagsAdded;
             for (int i = 0; i < 8; ++i)
-                same = same && handlerStack[i] == o.handlerStack[i] && dispatchStack[i] == o.dispatchStack[i] && pressAdded[i] == o.pressAdded[i];
+                same = same && handlerStack[i] == o.handlerStack[i] && dispatchStack[i] == o.dispatchStack[i] && pressAdded[i] == o.pressAdded[i] &&
+                       objectStack[i] == o.objectStack[i] && objectTail[i] == o.objectTail[i];
             return same;
         }
     };
@@ -294,7 +310,7 @@ namespace kamite::game::rate::hold
     // frame, on the tick. A hit made out between ticks is kept for the next one.
     uint32_t frameContact(const uint8_t *rdram, uint32_t record, uint32_t hit);
     void requestMade(uint8_t *rdram, uint32_t fn, const uint32_t args[7]);
-    void fallThroughStored(uint8_t *rdram, uint32_t obj, uint8_t step);
+    void fallThroughStored(uint8_t *rdram, uint32_t obj, uint8_t step, bool phase = false);
     // Gene's cEmManage_SetSpeedRate on this update (his slow-motion states call it every frame).
     void slowRateCalled(uint8_t *rdram, uint32_t manager, float value);
     // At each frame's start: no handler spans a frame (a load or a rate switch left one open).
@@ -302,4 +318,32 @@ namespace kamite::game::rate::hold
 
     // A hook's host call is running (shadow.cpp's lockstep matches a shadowed native's hostCall against it).
     bool inHookCall();
+    // The game's frame counter as the records note it (GameWork +0x210).
+    uint32_t counterNow(const uint8_t *rdram);
+
+    // ---- the objects' step hold (F1, Dec 10: claude/f1-map.md "Grilled") ----
+    // The props' and gimmicks' Moves (78 in 0x171200 .. 0x1C9860: lbu +0x2F4 -> the mode's member-function table -> jalr
+    // handler) hold the handler on an update after the 30 FPS frame's first when the object's state changed after its
+    // dispatch on the tick and before this update began: its handler's own change, or one made by whatever updated after it
+    // (a later object, the effects, the camera): at 30 the new state's code first runs on the next frame (K, Dec 10). A
+    // change made in this update before the dispatch (the damage pass, the Move's own hit check, Gene, the enemies, who all
+    // update before the objects) runs at once, as at 30; so does a fall-through store's (a phase or step stored and run
+    // straight into: tools/fps60/fallthrough_census.py, Handler::stepInto / phaseInto). Nothing of the handler runs on a held
+    // update (no repeats). At k > 2 the hold lasts to the frame's last update. 75 Moves through hooks (the generated
+    // block in recomp/kamite.toml), the three native ones (game/objects/om_ticks.cpp modeTick) through decide / commit.
+    struct ObjectDispatch
+    {
+        uint32_t obj = 0, state = 0, counter = 0;
+    };
+    bool decideObject(const ObjectDispatch &d);                // pure: is this update's handler held?
+    // A held update of a handler with work after its state's switch that runs every update (the breaks' debris, the crusher's
+    // hit test): the handler still runs, its state's load reads 0xFF (the switch is skipped, the rest runs). The 42 handlers
+    // the one-update stopgaps were on (their dispatch loads: km_fps60_held_tail_*; the natives' dispatchState()). The rest
+    // are held whole (the jalr to NoOp_100318).
+    bool tailHandler(uint32_t fn);
+    void beginObject(const ObjectDispatch &d, bool held, bool tail = false); // commit: the record, the handler pushed
+    bool heldTail(uint32_t obj); // the handler running now is `obj`'s, as a held update's tail
+    void objectHandlerEnd(uint8_t *rdram);                     // after the handler (or the held NoOp) returns
+    // The hook before a Move's jalr (the object in ObjReg, the handler in FnReg).
+    void objectDispatchHook(uint8_t *rdram, R5900Context *ctx, int objReg, int fnReg);
 }
