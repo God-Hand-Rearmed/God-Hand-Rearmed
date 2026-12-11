@@ -60,9 +60,10 @@ layout(set = 3, binding = 0, std140) uniform DrawPS
 	vec2 STScale;
 	float MaxDepthPS;
 	float u_Af;     // anisotropy (0 / 1: none)
-	uint u_Tfx;     // 0 MODULATE, 3 HIGHLIGHT2, 4 no texture
+	uint u_Tfx;     // 0 MODULATE, 3 HIGHLIGHT2, 4 no texture; + 8: TCC 0 (the vertex alpha)
 	uint u_Atst;    // 0 none, 1 discard what fails, 2 discard what passes
-	uint u_BlendS;  // the blend's shader part: 0 none, 1 0101, 2 0201, 3 1201, 4 2101, 5 0101 As over 128, 6 1001, 7 2001
+	uint u_BlendS;  // the blend's shader part: 0 none, 1 0101, 2 0201, 3 1201, 4 2101, 5 0101 As over 128, 6 1001, 7 2001,
+	                // 8 1201 As over 128 (no primitive overlap)
 	uint u_Flags;   // 1 IIP, 2 PERSP_COLOR, 4 ZFLOOR, 8 ZCLAMP, 16 RTA, 32 FOG, 64 LOD
 };
 #define Af u_Af
@@ -222,13 +223,16 @@ vec4 ps_color()
 		vec2 st = v_t.xy / v_t.w;
 		vec4 T = sample_color(st);
 
-		// tfx (tfx.glsl's, TCC 1): MODULATE, or HIGHLIGHT2 (the vertex alpha added to the colour, the texture's alpha)
+		// tfx (tfx.glsl's): MODULATE, or HIGHLIGHT2 (the vertex alpha added to the colour, the texture's alpha); TCC 0: the
+		// vertex alpha
 		C_out = trunc((C * T) / 128.0f);
-		if (Tfx == 3u)
+		if ((Tfx & 7u) == 3u)
 		{
 			C_out.rgb = C_out.rgb + C.a;
 			C_out.a = T.a;
 		}
+		if ((Tfx & 8u) != 0u)
+			C_out.a = C.a;
 		C_out = min(C_out, 255.0f);
 	}
 
@@ -279,6 +283,12 @@ void main()
 	{
 		const vec3 Cd = floor(texelFetch(Under, ivec2(gl_FragCoord.xy), 0).rgb * 255.0f + 0.5f);
 		C.rgb = clamp(floor((BlendS == 5u ? C.rgb - Cd : Cd - C.rgb) * trunc(C.a) / 128.0f) + Cd, vec3(0.0f), vec3(255.0f));
+	}
+	else if (BlendS == 8u)
+	{
+		// (Cd - 0) As + Cd: tfx.glsl's SW_BLEND trunc((A - B) C + D), Cd from the copy
+		const vec3 Cd = floor(texelFetch(Under, ivec2(gl_FragCoord.xy), 0).rgb * 255.0f + 0.5f);
+		C.rgb = clamp(floor(Cd * trunc(C.a) / 128.0f) + Cd, vec3(0.0f), vec3(255.0f));
 	}
 
 	o_col0.rgb = C.rgb / 255.0f;

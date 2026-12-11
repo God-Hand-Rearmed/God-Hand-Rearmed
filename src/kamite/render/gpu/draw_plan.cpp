@@ -1350,10 +1350,13 @@ namespace kamite::gpu
 			return gap(G_FRAME);
 		if (!no_ds && (Psm(zbuf.PSM()).fmt != 2 || !test.ZTE() || test.ZTST() == ZTST_NEVER))
 			return gap(G_DEPTH);
-		if (!no_tex && ((tex0.TFX() != TFX_MODULATE && tex0.TFX() != TFX_HIGHLIGHT2) || !tex0.TCC()))
+		if (!no_tex && tex0.TFX() != TFX_MODULATE && tex0.TFX() != TFX_HIGHLIGHT2)
 			return gap(G_TFX);
 		const bool over = alpha_max > 128 && !no_rt && prim.ABE() && alpha.A() == 0 && alpha.B() == 1 && alpha.C() == 0 && alpha.D() == 1;
-		if (alpha_max > 128 && !over && !(alpha.A() != 0 && alpha.B() == 0) &&
+		// 1201 with As over 128 (EmulateBlending, BLEND_HW1): no primitive overlap: the barrier's sw blend; else the plain HW1
+		// blend (its factor As clamped at 1 as the GS's dual-source one)
+		const bool mul_over = alpha_max > 128 && !no_rt && prim.ABE() && alpha.A() == 1 && alpha.B() == 2 && alpha.C() == 0 && alpha.D() == 1;
+		if (alpha_max > 128 && !over && !mul_over && !(alpha.A() != 0 && alpha.B() == 0) &&
 			!(prim.ABE() && alpha.A() == 0 && alpha.B() == 2 && alpha.C() == 0 && alpha.D() == 1))
 			return gap(G_ALPHA_OVER);
 		Blend blend = B_NONE;
@@ -1365,7 +1368,7 @@ namespace kamite::gpu
 			else if (a.A() == 0 && a.B() == 2 && a.C() == 0 && a.D() == 1)
 				blend = B_ADD;
 			else if (a.A() == 1 && a.B() == 2 && a.C() == 0 && a.D() == 1)
-				blend = B_MUL;
+				blend = mul_over && NoOverlap(q) ? B_MULO : B_MUL;
 			else if (a.A() == 2 && a.B() == 1 && a.C() == 0 && a.D() == 1)
 				blend = B_DARK;
 			else if (a.A() == 1 && a.B() == 0 && a.C() == 0 && a.D() == 1)
@@ -1621,7 +1624,7 @@ namespace kamite::gpu
 		plan.fog = prim.FGE();
 		plan.af = sw_aniso > 1 ? std::min<u32>(sw_aniso, 31) : 0;
 		plan.lod = automatic_lod;
-		plan.tfx = no_tex ? 4 : tex0.TFX() == TFX_HIGHLIGHT2 ? 3 : 0;
+		plan.tfx = no_tex ? 4 : static_cast<u8>((tex0.TFX() == TFX_HIGHLIGHT2 ? 3 : 0) | (tex0.TCC() ? 0 : 8)); // 8: TCC 0
 		plan.ztst = no_ds ? ZTST_ALWAYS : test.ZTST();
 		plan.no_ds = no_ds;
 		plan.keep_alpha = keep_alpha;
@@ -1634,7 +1637,7 @@ namespace kamite::gpu
 		plan.ds = TargetRef{zbuf.Block(), frame.FBW(), zbuf.PSM()};
 		plan.rt_w = rtw, plan.rt_h = rth;
 		std::memcpy(plan.scissor, scissor, sizeof(scissor));
-		if (blend == B_OVER || blend == B_BACK)
+		if (blend == B_OVER || blend == B_BACK || blend == B_MULO)
 			std::memcpy(plan.read, rect, sizeof(rect));
 		plan.unscale_rt = unscale && !no_rt;
 		std::memcpy(plan.unscale_valid, unscale_valid, sizeof(unscale_valid));

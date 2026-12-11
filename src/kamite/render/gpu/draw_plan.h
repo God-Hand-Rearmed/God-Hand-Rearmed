@@ -57,6 +57,7 @@ namespace kamite::gpu
 		B_OVER,  // 0101 with As over 128: in the shader, Cd from a copy of the picture
 		B_BACK,  // 1001 (Cd - Cs) As + Cs: in the shader
 		B_SUB,   // 2001 Cd - Cs As
+		B_MULO,  // 1201 with As over 128 and no primitive overlap: in the shader, Cd from a copy (the GS's barrier sw blend)
 	};
 
 	// One pass of a draw: what its pipeline and shader switches differ in (the closed key is made from it).
@@ -89,7 +90,7 @@ namespace kamite::gpu
 		float max_depth_ps = 0.0f;
 		bool iip = false, persp = false, zfloor = false, zclamp = false, rta = false, fog = false, lod = false;
 		u32 af = 0;    // software anisotropy (0 / 1 none)
-		u8 tfx = 0;    // 0 MODULATE, 3 HIGHLIGHT2, 4 no texture
+		u8 tfx = 0;    // 0 MODULATE, 3 HIGHLIGHT2, 4 no texture; + 8: TCC 0 (the vertex alpha)
 		// fixed function
 		u32 ztst = ZTST_ALWAYS;
 		bool keep_alpha = false;

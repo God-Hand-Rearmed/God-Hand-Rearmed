@@ -1016,7 +1016,7 @@ namespace kamite::gpu
 			ps.af = static_cast<float>(plan.af);
 			ps.tfx = plan.tfx;
 			ps.atst = pass.atst;
-			static constexpr u32 kShaderBlend[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+			static constexpr u32 kShaderBlend[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8};
 			ps.blend = pass.color ? kShaderBlend[pass.blend] : 0u;
 			const bool rta = pass.color && plan.rta;
 			ps.flags = (plan.iip ? 1u : 0u) | (plan.persp ? 2u : 0u) | (plan.zfloor ? 4u : 0u) | (plan.zclamp ? 8u : 0u) | (rta ? 16u : 0u) |
