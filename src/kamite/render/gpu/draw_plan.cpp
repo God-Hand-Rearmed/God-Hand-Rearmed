@@ -153,7 +153,7 @@ namespace kamite::gpu
 			return true;
 		}
 
-		// GSVertexTrace::CorrectDepthTrace (triangles): over the whole buffer, [0, tail)
+		// GSVertexTrace::CorrectDepthTrace (triangles): over the drawn vertices, [0, next) (the GS's KamiteTraceVertices)
 		bool ZBitsConst(const std::vector<Vtx>& buf, u32 tail)
 		{
 			if (tail == 0)
@@ -278,7 +278,7 @@ namespace kamite::gpu
 			t.eq.q = t.tmin[2] == t.tmax[2];
 			t.alpha.valid = false;
 			if (test.ZTE() && test.ZTST() > ZTST_ALWAYS && t.eq.z)
-				t.eq.z = ZBitsConst(q.buf, q.tail);
+				t.eq.z = ZBitsConst(q.buf, q.next);
 			if (prim.TME())
 			{
 				const bool mmag = tex1.IsMagLinear();
@@ -1427,7 +1427,7 @@ namespace kamite::gpu
 				zmax = std::max(zmax, v.z);
 			}
 			if (eq_z && test.ZTE() && test.ZTST() > ZTST_ALWAYS)
-				eq_z = ZBitsConst(q.buf, q.tail);
+				eq_z = ZBitsConst(q.buf, q.next);
 		}
 		if (!prim.IIP() && !eq_rgba)
 			for (size_t i = 0; i + 2 < q.idx.size(); i += 3)
