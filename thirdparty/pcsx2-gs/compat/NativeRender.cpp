@@ -414,7 +414,7 @@ namespace
 		u64 pair = 0;
 		bool built = false;
 		bool ok = false;
-		std::vector<GSVertex> buf; // the vertex buffer FlushPrim had, [0, tail), after its texel rounding
+		std::vector<GSVertex> buf; // the vertex buffer FlushPrim had, [0, next) (the drawn vertices), after its texel rounding
 		std::vector<u16> idx;
 		std::unique_ptr<GSVertexTrace> vt;
 		const GSState* vt_state = nullptr;
@@ -2428,7 +2428,8 @@ void pcsx2gs::native::HW::CensusEnd(GSRendererHW& r)
 bool pcsx2gs::native::HW::Gate(GSState& s)
 {
 	NativeTrace(&s, s.PRIM, *s.m_context, s.m_xyof, s.m_nativeres, s.m_vt.m_accurate_stq);
-	return g_nt.ok && g_nt.idx.size() == s.m_index->tail && g_nt.buf.size() == s.m_vertex->tail;
+	// the drawn vertices, [0, next) (the trace's; what lies past next, the GS's queue may already have dropped: GSState::ApplyPRIM)
+	return g_nt.ok && g_nt.idx.size() == s.m_index->tail && g_nt.buf.size() == s.m_vertex->next;
 }
 
 // ---- B (rung5-map.md "B grill" rounds 1-2, "B's build notes"): the GS takes the records' vertices ----
@@ -2994,7 +2995,7 @@ bool pcsx2gs::native::HW::Live(GSRendererHW& r)
 		return false;
 	}
 	// batching: the batch's records are exactly the GS's pending draw (a flush inside a record's packet splits it)
-	if (g_nt.idx.size() != r.m_index->tail || g_nt.buf.size() != r.m_vertex->tail)
+	if (g_nt.idx.size() != r.m_index->tail || g_nt.buf.size() != r.m_vertex->next)
 	{
 		++g_live.declined[X_BATCH];
 		++L.declined[X_BATCH];

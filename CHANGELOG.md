@@ -2,6 +2,10 @@
 
 Newest first, one line per change; the code comments say how.
 
+## December 11, 2026
+
+- A few HUD and effect draws that still used the old renderer's rules now draw like the rest (no art from a neighbouring HUD picture bleeding in at the edges).
+
 ## December 10, 2026
 
 - 60 FPS: rocking props swing as far and as long as at 30 FPS (they swung almost twice as far).

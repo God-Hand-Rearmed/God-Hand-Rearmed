@@ -218,10 +218,9 @@ namespace
 		View<GSVertex> buf; // the GS's vertex buffer for the draw, [0, next)
 		View<u16> idx;
 		u32 next = 0;
-		View<GSVertex> full; // build 1e: [0, tail) as FlushPrim has it (kept only when asked)
-		bool z_bits_const = true; // GSVertexTrace::CorrectDepthTrace's test over the whole buffer, [0, tail)
+		bool z_bits_const = true; // GSVertexTrace::CorrectDepthTrace's test over the drawn vertices, [0, next) (KamiteTraceVertices)
 		// the storage when rebuilt from the records (Kick); a live queue's views point into the batch's queue
-		std::vector<GSVertex> buf_store, full_store;
+		std::vector<GSVertex> buf_store;
 		std::vector<u16> idx_store;
 	};
 
@@ -582,7 +581,7 @@ namespace
 	// The batch's queue rebuilt from its records (KickOne each), each packet's PRIM write restarting the queue as
 	// GSState::ApplyPRIM does (no indices yet: from 0; else after the last kept vertex, the earlier strip's last two
 	// dropped).
-	void Kick(const GSDrawingContext& ctx, const GSVector4i& xyof, bool nativeres, Kicked& out, bool keep_full = false)
+	void Kick(const GSDrawingContext& ctx, const GSVector4i& xyof, bool nativeres, Kicked& out)
 	{
 		out.buf_store.assign(s.rec.size() + 3, GSVertex{});
 		out.idx_store.clear();
@@ -609,16 +608,13 @@ namespace
 		}
 		restart(s.rec.size()); // records with no vertex at the end
 		out.next = q.next;
-		out.z_bits_const = ZBitsConst(out.buf_store.data(), q.tail);
-		if (keep_full)
-			out.full_store.assign(out.buf_store.begin(), out.buf_store.begin() + q.tail);
+		out.z_bits_const = ZBitsConst(out.buf_store.data(), q.next);
 		out.buf_store.resize(q.next);
 		out.buf = {out.buf_store.data(), out.buf_store.size()};
 		out.idx = {out.idx_store.data(), out.idx_store.size()};
-		out.full = keep_full ? View<GSVertex>{out.full_store.data(), out.full_store.size()} : View<GSVertex>{};
 	}
 
-	// The open batch's queue, once per batch and inputs (keep_full: [0, tail) kept too). B: a live batch's running
+	// The open batch's queue, once per batch and inputs. B: a live batch's running
 	// queue when it holds every record of the batch, kicked with these inputs; else rebuilt from the records.
 	const Kicked& KickCached(const GSDrawingContext& ctx, const GSVector4i& xyof, bool nativeres)
 	{
@@ -630,16 +626,15 @@ namespace
 				s.q_xyof.eq(xyof) && s.q_cull.eq(cull))
 			{
 				// views of the queue (valid until its next record or the batch's end: both clear kick_valid)
-				s_kick.full = {s.q_buf.data(), s.q_tail};
 				s_kick.buf = {s.q_buf.data(), s.q_next};
 				s_kick.idx = {s.q_idx.data(), s.q_idx.size()};
 				s_kick.next = s.q_next;
-				s_kick.z_bits_const = ZBitsConst(s.q_buf.data(), s.q_tail);
+				s_kick.z_bits_const = ZBitsConst(s.q_buf.data(), s.q_next);
 				++s.q_used;
 			}
 			else
 			{
-				Kick(ctx, xyof, nativeres, s_kick, true);
+				Kick(ctx, xyof, nativeres, s_kick);
 				if (s.q_on)
 					++s.q_rebuilt;
 			}
@@ -1262,7 +1257,7 @@ bool pcsx2gs::native::Vertices(const GSDrawingContext& ctx, const GSVector4i& xy
 	if (!s.open || s.rec.empty())
 		return false;
 	const Kicked& k = KickCached(ctx, xyof, nativeres);
-	buf.assign(k.full.begin(), k.full.end());
+	buf.assign(k.buf.begin(), k.buf.end()); // [0, next): what the GS's trace reads (KamiteTraceVertices)
 	idx.assign(k.idx.begin(), k.idx.end());
 	return true;
 }

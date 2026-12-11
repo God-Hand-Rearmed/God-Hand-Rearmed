@@ -2592,7 +2592,11 @@ void GSState::KamiteTraceVertices()
 	GSVertexBuff& vtx_buff = *m_vertex;
 	GSIndexBuff& idx_buff = *m_index;
 
-	m_vt.Update(vtx_buff.buff, idx_buff.buff, vtx_buff.tail, idx_buff.tail, GSUtil::GetPrimClass(PRIM->PRIM));
+	// pcsx2gs (Kamite): the trace over the drawn vertices, [0, next) (was [0, tail)): its depth constancy check
+	// (CorrectDepthTrace) took in vertices no triangle uses (culled ones, a strip's last two), there or not as a later
+	// packet's PRIM write dropped them before this flush (ApplyPRIM): one rule for the GS's draws, the native ones and
+	// the new renderer (the tech deck's swap-plan.md, Q11)
+	m_vt.Update(vtx_buff.buff, idx_buff.buff, vtx_buff.next, idx_buff.tail, GSUtil::GetPrimClass(PRIM->PRIM));
 
 	// Texel coordinate rounding
 	// Helps Manhunt (lights shining through objects).
