@@ -940,6 +940,12 @@ namespace kamite::gpu
 			++m_sn;
 	}
 
+	void Planner::PreciseTouch()
+	{
+		if (m_set.precise_depth)
+			PreciseNewFrame(m_frame);
+	}
+
 	void Planner::ScreenDrawn(u32 page, bool depth)
 	{
 		TargetBook& b = Book(page * 32u, depth);
@@ -1127,19 +1133,13 @@ namespace kamite::gpu
 			return gap(G_DEPTH);
 		const int tw_unscaled = static_cast<int>(std::max<u32>(frame.FBW(), 1u) * 64u);
 		if (!no_ds && !ds.exists)
-		{
-			ds.exists = true;
-			ds.uw = tw_unscaled, ds.uh = 448;
-		}
+			Made(ds, tw_unscaled, 448);
 		TargetBook* rtp = nullptr;
 		if (!no_rt)
 		{
 			rtp = &Book(frame.Block(), false);
 			if (!rtp->exists)
-			{
-				rtp->exists = true;
-				rtp->uw = tw_unscaled, rtp->uh = 448;
-			}
+				Made(*rtp, tw_unscaled, 448);
 			mr[2] = std::min(mr[2], rtp->uw), mr[3] = std::min(mr[3], rtp->uh);
 		}
 		if (d.cc.TEST.DATE())
@@ -1308,24 +1308,9 @@ namespace kamite::gpu
 		const int rtsize_y = static_cast<int>(std::ceil(static_cast<float>(rt_or_ds.uh) * rtscale));
 		float vsx, vsy, vox, voy;
 		{
-			const float ox = static_cast<float>(static_cast<int>(xo)), oy = static_cast<float>(static_cast<int>(yo));
-			float sx, sy, ox2, oy2;
-			if (rtscale > 1.0f)
-			{
-				sx = 2.0f * rtscale / static_cast<float>(rtsize_x << 4);
-				sy = 2.0f * rtscale / static_cast<float>(rtsize_y << 4);
-				ox2 = -1.0f / static_cast<float>(rtsize_x);
-				oy2 = -1.0f / static_cast<float>(rtsize_y);
-			}
-			else
-			{
-				sx = 2.0f / static_cast<float>(rt_or_ds.uw << 4);
-				sy = 2.0f / static_cast<float>(rt_or_ds.uh << 4);
-				ox2 = -1.0f / static_cast<float>(rt_or_ds.uw);
-				oy2 = -1.0f / static_cast<float>(rt_or_ds.uh);
-			}
-			vsx = sx, vsy = sy;
-			vox = ox * sx + ox2 + 1, voy = oy * sy + oy2 + 1;
+			float vs[2], vo[2];
+			VsTransform(rtscale, rt_or_ds.uw, rt_or_ds.uh, xo, yo, vs, vo);
+			vsx = vs[0], vsy = vs[1], vox = vo[0], voy = vo[1];
 		}
 		int scissor[4] = {static_cast<int>(rtscale * static_cast<float>(sc.X0())), static_cast<int>(rtscale * static_cast<float>(sc.Y0())),
 			static_cast<int>(rtscale * static_cast<float>(sc.X1() + 1)), static_cast<int>(rtscale * static_cast<float>(sc.Y1() + 1))};
@@ -1643,6 +1628,30 @@ namespace kamite::gpu
 		std::memcpy(plan.unscale_valid, unscale_valid, sizeof(unscale_valid));
 		(void)prim.Type();
 		return gap(G_NONE);
+	}
+
+	void VsTransform(float scale, int uw, int uh, s32 ofx, s32 ofy, float vs[2], float vo[2])
+	{
+		const int rtsize_x = static_cast<int>(std::ceil(static_cast<float>(uw) * scale));
+		const int rtsize_y = static_cast<int>(std::ceil(static_cast<float>(uh) * scale));
+		const float ox = static_cast<float>(static_cast<int>(ofx)), oy = static_cast<float>(static_cast<int>(ofy));
+		float sx, sy, ox2, oy2;
+		if (scale > 1.0f)
+		{
+			sx = 2.0f * scale / static_cast<float>(rtsize_x << 4);
+			sy = 2.0f * scale / static_cast<float>(rtsize_y << 4);
+			ox2 = -1.0f / static_cast<float>(rtsize_x);
+			oy2 = -1.0f / static_cast<float>(rtsize_y);
+		}
+		else
+		{
+			sx = 2.0f / static_cast<float>(uw << 4);
+			sy = 2.0f / static_cast<float>(uh << 4);
+			ox2 = -1.0f / static_cast<float>(uw);
+			oy2 = -1.0f / static_cast<float>(uh);
+		}
+		vs[0] = sx, vs[1] = sy;
+		vo[0] = ox * sx + ox2 + 1, vo[1] = oy * sy + oy2 + 1;
 	}
 
 	std::string Planner::Report() const

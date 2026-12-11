@@ -27,12 +27,25 @@ namespace ps2x::gs::frame
                      // kKick* flags (the primitives follow from them as the GS's VertexKick makes them)
         K_TRANSFER,  // u64 BITBLTBUF, TRXPOS, TRXREG, u8 TRXDIR (0 upload, 1 download, 2 local copy, 3 off)
         K_PALETTE,   // u64 TEX0 (or TEX2 merged into the context's TEX0) whose CLD loads the palette, u8 context
-        K_SCREEN,    // u32 bytes, the screen op's data whole (runtime/ps2_native_screen.h: NativeScreenOp; a movie part: its head and columns)
+        K_SCREEN,    // u32 bytes, the screen op's data whole (runtime/ps2_native_screen.h: NativeScreenOp; a movie part: its head and columns);
+                     // the ops the GS may draw from their own packet (show, clear, fill) end with a ScreenRegs: the GS's registers
+                     // the packet starts from
         K_VSYNC,     // u64 the privileged registers PMODE .. BGCOLOR (15), then CSR
         K_RESET,     // a GS reset or a state load: the GS's registers start over (a load's memory follows: K_MEMORY)
         K_IMAGE,     // u32 bytes, the bytes: the next data of the host -> local transfer the last K_TRANSFER began (step 3)
         K_MEMORY,    // u32 bytes, the bytes: the whole GS memory (a state load) (step 3)
     };
+
+    // The GS's registers before a screen op's own packet (K_SCREEN's last bytes for show, clear and fill): PRMODECONT.AC, PRIM
+    // as it applies (PRMODE's bits when AC is 0), every A+D register by its address (step 3: a packet drawn as the GS would)
+    struct ScreenRegs
+    {
+        uint32_t magic; // kScreenRegsMagic
+        uint32_t ac;
+        uint64_t prim;
+        uint64_t r[0x80];
+    };
+    constexpr uint32_t kScreenRegsMagic = 0x4745524Bu; // "KREG"
 
     // A draw's GPU state: the registers that decide how it draws, each zero where the draw does not use it (the GS's own
     // rule for when a change matters, GSState::TestDrawChanged). TEX0 without CLD. The context's registers are the

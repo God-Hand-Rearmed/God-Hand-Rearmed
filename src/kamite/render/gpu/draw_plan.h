@@ -58,6 +58,7 @@ namespace kamite::gpu
 		B_BACK,  // 1001 (Cd - Cs) As + Cs: in the shader
 		B_SUB,   // 2001 Cd - Cs As
 		B_MULO,  // 1201 with As over 128 and no primitive overlap: in the shader, Cd from a copy (the GS's barrier sw blend)
+		B_PLUS,  // 1220 with FIX 128: Cd + Cs (the show packet's rows above and below; renderer.cpp ShowFromMemory)
 	};
 
 	// One pass of a draw: what its pipeline and shader switches differ in (the closed key is made from it).
@@ -89,6 +90,7 @@ namespace kamite::gpu
 		float fog_aref[4] = {};
 		float max_depth_ps = 0.0f;
 		bool iip = false, persp = false, zfloor = false, zclamp = false, rta = false, fog = false, lod = false;
+		bool fst = false; // the vertices' ST are UV x TextureScale (a sprite of the show's packet: ShowFromMemory)
 		u32 af = 0;    // software anisotropy (0 / 1 none)
 		u8 tfx = 0;    // 0 MODULATE, 3 HIGHLIGHT2, 4 no texture; + 8: TCC 0 (the vertex alpha)
 		// fixed function
@@ -136,6 +138,10 @@ namespace kamite::gpu
 	inline constexpr const char* kGapNames[G_COUNT] = {"drawn", "nothing", "class", "prim", "state", "frame", "depth", "tfx",
 		"texture", "As over 1", "blend", "alpha test", "flat", "blend by Ad", "target"};
 
+	// DetermineVSConfig's transform (the special half-pixel offset; the unscaled form at 1x): the vertex shader's scale and offset
+	// for a target uw x uh (unscaled) at scale, XYOFFSET's OFX / OFY (12.4)
+	void VsTransform(float scale, int uw, int uh, s32 ofx, s32 ofy, float vs[2], float vo[2]);
+
 	// The renderer's model of a GS target's bookkeeping (PCSX2's GSTextureCache::Target fields the derivation reads)
 	struct TargetBook
 	{
@@ -173,6 +179,9 @@ namespace kamite::gpu
 
 		// The frame's end (Precise Depth learns per frame; GSRenderer::Merge counts a draw)
 		void VSync(bool merged);
+		// A draw of the GS's that Precise Depth sees without planning it (GSRendererHW::ApplyPreciseDepth: a new frame starts its
+		// lines over at the first draw of the frame, whatever the draw)
+		void PreciseTouch();
 		// A screen op drew (its targets' books, PCSX2 compat/NativeScreen.cpp) or counts as a draw
 		void ScreenDrawn(u32 page, bool depth);
 		void ShowCounted() { ++m_sn; }
@@ -181,6 +190,17 @@ namespace kamite::gpu
 		{
 			for (TargetBook& b : m_books)
 				b = TargetBook{};
+			for (bool& p : m_fromMemory)
+				p = false;
+		}
+		// After a memory clear with no target (renderer.cpp MemoryClear): the GS makes the target when a draw first needs it,
+		// loaded from that memory (LookupTarget's preload, Target::Update): this book is what it then holds
+		void FromMemory(u32 tbp0, bool depth, const TargetBook& book)
+		{
+			TargetBook& b = Book(tbp0, depth);
+			b = TargetBook{};
+			m_fromMemory[&b - m_books.data()] = true;
+			m_fromMemoryBook[&b - m_books.data()] = book;
 		}
 		TargetBook& Book(u32 tbp0, bool depth);
 		u64 Sn() const { return m_sn; }
@@ -192,6 +212,20 @@ namespace kamite::gpu
 		u64 m_sn = 1;
 		u32 m_frame = 0;
 		std::array<TargetBook, 4> m_books{}; // picture, depth, shown, other
+		std::array<bool, 4> m_fromMemory{};
+		std::array<TargetBook, 4> m_fromMemoryBook{};
+		void Made(TargetBook& b, int uw, int uh) // a draw makes the target (FromMemory's book if one waits)
+		{
+			const size_t i = static_cast<size_t>(&b - m_books.data());
+			if (i < m_books.size() && m_fromMemory[i])
+			{
+				b = m_fromMemoryBook[i];
+				m_fromMemory[i] = false;
+				return;
+			}
+			b.exists = true;
+			b.uw = uw, b.uh = uh;
+		}
 		std::array<u32, 4> m_bookPage{};
 		u64 m_gaps[G_COUNT] = {};
 		u64 m_passes[3] = {};

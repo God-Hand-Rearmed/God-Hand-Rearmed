@@ -714,10 +714,22 @@ namespace ps2x::gs::frame
             g.put(value);
             return;
         }
-        g.put(bytes);
+        const bool own = kind == kScreenShow || kind == kScreenClear || kind == kScreenFill;
+        ScreenRegs regs{};
+        if (own)
+        {
+            regs.magic = kScreenRegsMagic;
+            regs.ac = g.ac ? 1u : 0u;
+            regs.prim = g.prim;
+            std::memcpy(regs.r, g.r, sizeof(regs.r));
+        }
+        const uint32_t extra = own ? static_cast<uint32_t>(sizeof(regs)) : 0u;
+        g.put(bytes + extra);
         const size_t at = g.out.size();
-        g.out.resize(at + bytes);
+        g.out.resize(at + bytes + extra);
         std::memcpy(g.out.data() + at, draw.vertices, bytes);
+        if (own)
+            std::memcpy(g.out.data() + at + bytes, &regs, sizeof(regs));
     }
 
     void vsync(const uint64_t *regset1, uint64_t csr)
@@ -742,7 +754,7 @@ namespace ps2x::gs::frame
         g.put<uint8_t>(K_RESET);
         std::memset(g.r, 0, sizeof(g.r));
         g.prim = 0;
-        g.ac = true;
+        g.ac = false; // GSState::Reset: GSDrawingEnvironment::Reset zeroes PRMODECONT too (only the GS's constructor sets AC)
         g.queued = 0;
         g.restart = true;
         g.cbp[0] = g.cbp[1] = 0u; // GSClut::Reset
