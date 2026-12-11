@@ -27,6 +27,14 @@ namespace ps2x::gs::frame
             R_TRXREG = 0x52, R_TRXDIR = 0x53,
         };
         constexpr uint64_t kTex0NoCld = ~(7ull << 61);
+        // GSState::GIFRegHandlerZBUF / FRAME: ZBUF's PSM keeps 4 bits; its top two follow FRAME's format (a Z format: 0,
+        // else 0x30), set when either is written
+        uint64_t zbufAsGs(uint64_t zbuf, uint64_t frame)
+        {
+            uint64_t psm = (zbuf >> 24) & 0x3Fu;
+            psm = (((frame >> 24) & 0x30u) == 0x30u) ? (psm & ~0x30ull) : (psm | 0x30u);
+            return (zbuf & ~(0x3Full << 24)) | (psm << 24);
+        }
         // TEX2 writes PSM, CBP, CPSM, CSM, CSA and CLD of TEX0
         constexpr uint64_t kTex2Bits = (0x3Full << 20) | (0x3FFFull << 37) | (0xFull << 51) | (1ull << 55) | (0x1Full << 56) | (7ull << 61);
         enum : uint8_t { E_STATE = kEndedState, E_TRANSFER = kEndedTransfer, E_PALETTE = kEndedPalette, E_SCREEN = kEndedScreen,
@@ -105,6 +113,9 @@ namespace ps2x::gs::frame
             uint64_t clutTex0 = 0, clutTexclut = 0;
             uint32_t nextCbp = 0;
             bool clutDirty = true;
+            // a read back whose TRXDIR came: the GS flushes its pending draw for it when the read reaches it (readStarts)
+            bool readPending = false;
+            uint64_t readRegs[3] = {};
             std::vector<uint8_t> out;
             Stats stats;
             // the buffers drawn to so far (FRAME / ZBUF and their spans): a texture on one is a target's picture
@@ -479,9 +490,24 @@ namespace ps2x::gs::frame
             void transfer(uint8_t dir)
             {
                 const uint64_t blit = r[R_BITBLTBUF], pos = r[R_TRXPOS], reg = r[R_TRXREG];
+                if (readPending) // another transfer before the read reached the GS: its record alone (the GS never reads it)
+                {
+                    ++stats.readsAt[2];
+                    read(false);
+                }
+                if (dir == 1u)
+                {
+                    // A read back: the GS flushes its pending draw where the read reaches it (GSState::InitReadFIFO when
+                    // the EE reads the FIFO; a cache hit's refresh where the TRXDIR goes in: gs_threaded_backend.cpp), not
+                    // at the TRXDIR. The GIF stage parses the TRXDIR, the EE thread reads (and runs the vblank): a vsync
+                    // can come in between. So the draw stays open and the record waits for readStarts().
+                    readPending = true;
+                    readRegs[0] = blit, readRegs[1] = pos, readRegs[2] = reg;
+                    return;
+                }
                 if (open && dir != 3u)
                 {
-                    bool hit = dir == 1u; // a read back: everything drawn first
+                    bool hit = false;
                     const uint32_t w = static_cast<uint32_t>(reg & 0xFFFu), h = static_cast<uint32_t>((reg >> 32) & 0xFFFu);
                     const auto touches = [&](uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y)
                     {
@@ -498,7 +524,7 @@ namespace ps2x::gs::frame
                                              static_cast<uint32_t>((blit >> 24) & 0x3Fu), static_cast<uint32_t>(pos & 0x7FFu),
                                              static_cast<uint32_t>((pos >> 16) & 0x7FFu));
                     if (hit)
-                        close(dir == 1u ? E_READ : E_TRANSFER);
+                        close(E_TRANSFER);
                 }
                 // an upload or copy over the palette's next blocks: the next load reloads it (GSClut::InvalidateRange)
                 if (dir == 0u || dir == 2u)
@@ -516,6 +542,20 @@ namespace ps2x::gs::frame
                 put(pos);
                 put(reg);
                 put(dir);
+            }
+
+            // the read back's record; flush: the GS reaches the read (its pending draw drawn first)
+            void read(bool flush)
+            {
+                readPending = false;
+                if (flush && open)
+                    close(E_READ);
+                ++stats.transfers;
+                put<uint8_t>(K_TRANSFER);
+                put(readRegs[0]);
+                put(readRegs[1]);
+                put(readRegs[2]);
+                put<uint8_t>(1u);
             }
 
             void write(uint8_t addr, uint64_t value)
@@ -559,6 +599,19 @@ namespace ps2x::gs::frame
                     r[addr] = value;
                     transfer(static_cast<uint8_t>(value & 3u));
                     return;
+                // the values the GS keeps (GSState's handlers): the draws' state is the GS's
+                case R_ZBUF_1: case R_ZBUF_2:
+                    value = zbufAsGs(value, r[R_FRAME_1 + (addr - R_ZBUF_1)]);
+                    break;
+                case R_FRAME_1: case R_FRAME_2:
+                {
+                    if (((value >> 16) & 0x3Fu) > 32u) // FBW clamped to 32
+                        value = (value & ~(0x3Full << 16)) | (32ull << 16);
+                    const uint8_t z = static_cast<uint8_t>(R_ZBUF_1 + (addr - R_FRAME_1));
+                    r[z] = zbufAsGs(r[z], value);
+                    break;
+                }
+                case R_XYOFFSET_1: case R_XYOFFSET_2: value &= 0x0000FFFF0000FFFFull; break;
                 default: break;
                 }
                 if (addr < 0x80u)
@@ -600,7 +653,17 @@ namespace ps2x::gs::frame
             a.frame = b.frame = a.colclamp = b.colclamp = a.fba = b.fba = 0u;
         if (!zbufUsed())
             a.zbuf = b.zbuf = 0u;
-        return std::memcmp(&a.frame, &b.frame, sizeof(State) - sizeof(uint64_t)) == 0;
+        // each register under the GS's own dirty mask (GSState.h *_REG_MASK; the handlers' tests): bits it doesn't keep
+        // or doesn't draw with change no draw (a game's junk in ZBUF's unused bits split a draw the GS kept whole)
+        const uint64_t tex0 = 0x1FFFFFFFFFull | (((a.tex0 >> 20) & 7u) >= 3u ? 0x1F78000000000000ull : 0u); // CBP, CSM, CLD not
+        const uint64_t mask[19] = {0xFFFFFFFF3F3F01FFull, 0x10F0001FFull, 0x7FFFFull, 0xFF000000FFull, tex0, 0xFFF001803FDull,
+                                   (1ull << 44) - 1u, (1ull << 60) - 1u, (1ull << 60) - 1u, 0x7FF07FF07FF07FFull, 0x0000FFFF0000FFFFull,
+                                   1u, 0xFF000080FFull, 0xFFFFFFu, 1u, 1u, 0x7777777777777777ull, 1u, 3u};
+        const uint64_t *x = &a.frame, *y = &b.frame;
+        for (int i = 0; i < 19; ++i)
+            if ((x[i] ^ y[i]) & mask[i])
+                return false;
+        return true;
     }
 
     void enable(bool on)
@@ -746,10 +809,26 @@ namespace ps2x::gs::frame
         g.put(csr);
     }
 
+    void readStarts(bool cached)
+    {
+        if (!on() || !g.readPending)
+            return;
+        Timer t;
+        // an empty rectangle: the back end never reads the GS for it (GSPcsx2Backend: no bytes left; InitReadFIFO: len 0)
+        const bool empty = (g.readRegs[2] & 0xFFFu) == 0u || ((g.readRegs[2] >> 32) & 0xFFFu) == 0u;
+        ++g.stats.readsAt[empty ? 2 : cached ? 1 : 0];
+        g.read(!empty);
+    }
+
     void reset()
     {
         if (!on())
             return;
+        if (g.readPending) // a state load before the read reached the GS
+        {
+            g.readPending = false;
+            ++g.stats.readsAt[2];
+        }
         g.close(E_RESET);
         ++g.stats.resets;
         g.put<uint8_t>(K_RESET);

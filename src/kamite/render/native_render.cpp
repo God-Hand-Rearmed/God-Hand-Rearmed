@@ -190,6 +190,10 @@ namespace kamite::render::native_render
                          static_cast<unsigned long long>(f.resets), static_cast<unsigned long long>(f.bytes),
                          static_cast<unsigned long long>(f.chunks),
                          f.frames ? static_cast<double>(f.nanoseconds) / 1e6 / static_cast<double>(f.frames) : 0.0);
+            std::fprintf(file, "frame list: read backs recorded where the GS reaches them: at the EE's read %llu, at the TRXDIR "
+                               "(cached) %llu, never read from the GS %llu\n",
+                         static_cast<unsigned long long>(f.readsAt[0]), static_cast<unsigned long long>(f.readsAt[1]),
+                         static_cast<unsigned long long>(f.readsAt[2]));
             std::fprintf(file, "frame list: draws textured from a buffer drawn to before (render to texture) %llu",
                          static_cast<unsigned long long>(f.fromTarget));
             for (uint64_t i = 0; i < f.fromTarget && i < 8u; ++i)

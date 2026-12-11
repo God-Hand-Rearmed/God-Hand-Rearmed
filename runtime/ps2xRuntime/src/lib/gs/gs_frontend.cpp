@@ -65,6 +65,7 @@ namespace
 }
 
 void ps2xGsReleaseStall();
+bool ps2xGsReadbackServing(); // gs_threaded_backend.cpp: the read back just begun is served from the async readback's cache
 
 // GIF tag continuation. The GIF keeps a tag's remaining NLOOP across DMA transfers: games build long REGLIST/PACKED
 // packets in a scratchpad double buffer and send them in chunks where only the first chunk carries the GIFtag
@@ -1581,7 +1582,9 @@ void GS::vblank()
     regs.imr = p.imr;
     regs.busdir = p.busdir;
     regs.siglblid = p.siglblid;
-    // the swap's step 2: the frame list's frame ends; all of it reaches the back end before the vsync
+    // the swap's step 2: the frame list's frame ends; all of it reaches the back end before the vsync, and the vsync
+    // reaches it under the same lock as the list's K_VSYNC (the GIF stage's packets and the EE's reads take that lock:
+    // the list and the GS get them in one order)
     if (ps2x::gs::frame::on())
     {
         std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
@@ -1589,6 +1592,8 @@ void GS::vblank()
         thread_local std::vector<uint8_t> chunk;
         while (ps2x::gs::frame::take(chunk, true))
             m_backend->RawGif(chunk.data(), static_cast<uint32_t>(chunk.size()));
+        m_backend->VSync(regs);
+        return;
     }
     m_backend->VSync(regs);
 }
@@ -1936,6 +1941,9 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
             command.trxreg = m_trxreg;
             command.direction = m_trxdir;
             m_backend->BeginTransfer(command);
+            // the swap's frame list: a read served from the async readback's cache reaches the GS here
+            if (m_trxdir == 1u && ps2x::gs::frame::on() && ps2xGsReadbackServing())
+                ps2x::gs::frame::readStarts(true);
         }
         recordTransferDebugEventUnlocked();
         break;
@@ -2214,6 +2222,7 @@ bool GS::clearActiveFramebuffer(uint32_t rgba)
 uint32_t GS::consumeLocalToHostBytes(uint8_t *dst, uint32_t maxBytes)
 {
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
+    ps2x::gs::frame::readStarts(false); // the swap's frame list: the read reaches the GS here (InitReadFIFO), as the GS has it
     return m_backend ? m_backend->ConsumeLocalToHostBytes(dst, maxBytes) : 0u;
 }
 

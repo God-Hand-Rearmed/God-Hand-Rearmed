@@ -677,6 +677,14 @@ bool GSThreadedBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba
     return result;
 }
 
+// The swap's frame list (gs_frontend.cpp, after BeginTransfer): the read back just begun is served from the cache, so
+// the GS reaches it at the refresh queued there, not at the EE's read.
+bool ps2xGsReadbackServing()
+{
+    std::lock_guard<std::mutex> lock(g_readback.mutex);
+    return g_readback.serving;
+}
+
 // Save state loaded: a readback being served or captured belongs to the session before it (the cache stays).
 void ps2xGsResetAsyncReadback()
 {

@@ -93,6 +93,11 @@ namespace ps2x::gs::frame
     void recordPacket(bool inside);                   // the packet behind a record: the record stands for it
     void screen(const NativeDraw &draw);              // a screen op (program 7)
     void vsync(const uint64_t *regset1, uint64_t csr); // the frame ends
+    // A read back reaches the GS: the EE's first read of the FIFO (GSState::InitReadFIFO flushes the GS's pending draw
+    // there; the GIF stage parsed the TRXDIR earlier, and a vsync can come in between) or, cached = true, a read the async
+    // readback serves from its cache (the refresh the threaded back end queues at the TRXDIR flushes it there). The list
+    // ends its open draw and records the read (K_TRANSFER, TRXDIR 1) here, as the GS has them, not at the TRXDIR.
+    void readStarts(bool cached);
     void reset();
     void image(const uint8_t *data, uint32_t bytes);  // a transfer's data (IMAGE, HWREG)
     void memory(const uint8_t *data, uint32_t bytes); // the whole GS memory, after reset() (a state load)
@@ -107,6 +112,7 @@ namespace ps2x::gs::frame
                  resets = 0, bytes = 0, chunks = 0, nanoseconds = 0;
         uint64_t fromRecords = 0, fromPackets = 0; // primitives
         uint64_t endedBy[8] = {}; // why a draw ended: 0 state, 1 transfer, 2 palette, 3 screen, 4 vsync, 5 reset, 6 read back
+        uint64_t readsAt[3] = {}; // read backs recorded: 0 at the EE's read, 1 at the TRXDIR (cached), 2 never read from the GS
         // draws whose texture lies on a buffer drawn to before (a target: render to texture); the first few: TEX0, the
         // target's FRAME / ZBUF, the draw's FRAME
         uint64_t fromTarget = 0;
