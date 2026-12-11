@@ -1416,10 +1416,11 @@ namespace kamite::audio::cri_native
         Mode psmout = parseMode("KAMITE_NATIVE_AUDIO_PSMOUT", Mode::Live, psmoutText);
         if (audio == Mode::Off)
             psmout = Mode::Off;
-        // step 1b part 3 (the RPC server f_0720 and its memory-only handlers): KAMITE_NATIVE_AUDIO_RPC; unset = live in
-        // dev replays (K's shadow run of e75b7c9: 3,252 calls, all matched), off in play (K's go needed for play)
+        // step 1b part 3 (the RPC server f_0720 and its memory-only handlers): KAMITE_NATIVE_AUDIO_RPC; unset = live (K's go,
+        // Dec 11, after his shadow run of e75b7c9 (3,252 calls, all matched) and his Twice of 7778310)
         std::string rpcText;
-        const Mode rpc = parseMode("KAMITE_NATIVE_AUDIO_RPC", replaying ? Mode::Live : Mode::Off, rpcText);
+        const Mode rpc = parseMode("KAMITE_NATIVE_AUDIO_RPC", Mode::Live, rpcText);
+        (void)replaying;
         g_sites[kSiteRcv].mode = g_sites[kSiteMixer].mode = audio;
         g_sites[kSiteTick].mode = tick;
         g_sites[kSitePsmout].mode = psmout;
