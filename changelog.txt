@@ -23,8 +23,12 @@ Subtitles and closed captions
 - Drawn on the ImGui overlay, under the menus and screens, with the fonts the port already ships (Roboto, Archivo
   Narrow).
 - The text comes from speech recognition on the disc's audio: the voices separated from the music and effects first
-  (Demucs htdemucs), then transcribed with Whisper large-v3. Cutscenes have 535 lines over 65 of 70 scenes, movies 67.
-  Some lines are still wrong and need proofreading.
+  (Demucs htdemucs), then transcribed with Whisper large-v3, given a glossary of the game's names (Gene, Olivia, Elvis,
+  Shannon, Belze, Azel, Angra, the Four Devils, the God Hand) so they come out right. Then proofread: Whisper's
+  invented lines removed ("Thank you." over music, lines copied from its prompt), the Japanese credits song's
+  unreliable lines dropped, and clear mishearings fixed where the context leaves no doubt (Dr. Ion, cabron, worker
+  bees, scrawny bones, the trailers' own lines). Lines that could not be checked without listening were left as heard.
+  490 cutscene lines over 58 scenes, 49 movie lines, 231 lines for the voices heard in play.
 - Details: docs/SUBTITLES.md.
 
 HDR: dark desktop after quitting

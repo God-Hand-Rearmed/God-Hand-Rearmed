@@ -26,8 +26,9 @@ that holds both files is used instead, so a newer or corrected set can be droppe
   speaker is empty when unknown, `*` for a sound and `*music` for music.
 
 The lines were made by speech recognition on the disc's audio. For the cutscenes, movies and voice streams the voices
-were separated from the music and effects first (Demucs htdemucs), then transcribed with Whisper large-v3 and filtered
-(Whisper's own silence rule, known hallucinations, repetition). They have not all been checked by ear.
+were separated from the music and effects first (Demucs htdemucs), then transcribed with Whisper large-v3 with a glossary
+of the game's names, and filtered (Whisper's own silence rule, known hallucinations, lines copied from the prompt,
+repetition). A proofreading pass fixed clear mishearings from context. They have not all been checked by ear.
 
 ## How it knows what is playing
 
