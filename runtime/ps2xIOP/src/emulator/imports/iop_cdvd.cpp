@@ -1,4 +1,5 @@
 #include "iop_cdvd.h"
+#include "ps2x/caption_events.h"
 
 #include "../core/iop_cpu.h"
 #include "../core/iop_kernel.h"
@@ -736,6 +737,7 @@ namespace ps2x::iop::detail
                 return false;
             }
             lastError = kCdvdErrorNone;
+            ps2x::captions::push({lsn, sectors}); // subtitles: what the disc is streaming
             return true;
         }
 

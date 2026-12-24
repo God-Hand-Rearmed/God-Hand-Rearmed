@@ -1,5 +1,6 @@
 #include "Common.h"
 #include "CD.h"
+#include "ps2x/caption_events.h"
 #include "MPEG.h"
 #include "runtime/ee_scheduler.h"
 #include "ps2x/state_io.h"
@@ -241,7 +242,10 @@ namespace ps2_stubs
                 return true;
             }
 
-            return readCdSectors(args.lbn, args.sectors, rdram + offset, bytes);
+            if (!readCdSectors(args.lbn, args.sectors, rdram + offset, bytes))
+                return false;
+            ps2x::captions::push({args.lbn, args.sectors}); // subtitles: what the disc is streaming
+            return true;
         };
 
         CdReadArgs selected{a0, a1, a2, "a0/a1/a2"};
@@ -506,6 +510,7 @@ namespace ps2_stubs
                 break;
             }
 
+            ps2x::captions::push({lbn, sectors});
             g_cdStreamingLbn = lbn + sectors;
         }
 
@@ -835,6 +840,7 @@ namespace ps2_stubs
                     return;
                 }
 
+                ps2x::captions::push({readLbn, sectors});
                 g_cdStreamingLbn += sectors;
                 if (runtime == nullptr)
                 {
@@ -966,7 +972,7 @@ namespace ps2_stubs
         g_cdStreamTiming.sectorsPerSecond = dvdStreamSectorsPerSecond(spindleControl);
         g_cdStReadTraceCount = 0u;
 
-        notifyMpegCdStreamStart(runtime);
+        notifyMpegCdStreamStart(runtime, lbn); // lbn: which movie, for its subtitles
 
         std::cerr << "[sceCdStStart] lbn=0x" << std::hex << g_cdStreamingLbn
                   << " endLbn=0x" << g_cdStreamingEndLbn << std::dec
@@ -989,6 +995,9 @@ namespace ps2_stubs
         updateCdStreamProduction(runtime);
         g_cdStreamTiming.active = false;
         g_cdStreamTiming.paused = false;
+        ps2x::captions::Event captionStop; // subtitles: the movie's stream stopped
+        captionStop.stopMovie = true;
+        ps2x::captions::push(captionStop);
         notifyMpegCdStreamEof(runtime);
         setReturnS32(ctx, 1);
     }

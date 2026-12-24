@@ -190,6 +190,7 @@ set(KAMITE_HOST_SOURCES
     kamite/layout_fixes.cpp
     kamite/options_overlay.cpp
     kamite/options_screen.cpp
+    kamite/captions.cpp
     kamite/options_pages.cpp
     kamite/keys_page.cpp
     kamite/mapping_page.cpp

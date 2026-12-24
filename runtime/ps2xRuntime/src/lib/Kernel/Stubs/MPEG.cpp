@@ -1,5 +1,6 @@
 #include "Common.h"
 #include "MPEG.h"
+#include "ps2x/caption_events.h"
 #include "runtime/ee_scheduler.h"
 
 #if !defined(PS2X_HAS_FFMPEG)
@@ -530,6 +531,11 @@ namespace ps2_stubs
             bool initialized = false;
             uint32_t nextCallbackHandle = 1u;
             uint64_t cdStreamGeneration = 0u;
+            // Subtitles: the movie's first sector (sceCdStStart), whether its captions started (the first picture
+            // decoded) and the decoder that owns them.
+            uint32_t captionMovieLba = 0xffffffffu;
+            bool captionMovieStarted = false;
+            uint32_t captionMovieOwner = 0u;
             uint64_t cdStreamBytesProduced = 0u;
             uint64_t cdStreamBytesDemuxed = 0u;
             bool cdStreamEofPending = false;
@@ -1747,6 +1753,9 @@ namespace ps2_stubs
             g_mpeg_stub_state.initialized = false;
             g_mpeg_stub_state.nextCallbackHandle = 1u;
             g_mpeg_stub_state.cdStreamGeneration = 0u;
+            g_mpeg_stub_state.captionMovieLba = 0xffffffffu;
+            g_mpeg_stub_state.captionMovieStarted = false;
+            g_mpeg_stub_state.captionMovieOwner = 0u;
             g_mpeg_stub_state.cdStreamBytesProduced = 0u;
             g_mpeg_stub_state.cdStreamBytesDemuxed = 0u;
             g_mpeg_stub_state.cdStreamEofPending = false;
@@ -1784,11 +1793,20 @@ namespace ps2_stubs
         playback.decodedFrames.push_back(std::move(frame));
     }
 
-    void notifyMpegCdStreamStart(PS2Runtime *runtime)
+    void notifyMpegCdStreamStart(PS2Runtime *runtime, uint32_t lba)
     {
         (void)runtime;
         std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
         ++g_mpeg_stub_state.cdStreamGeneration;
+        if (g_mpeg_stub_state.captionMovieStarted)
+        {
+            ps2x::captions::Event stop;
+            stop.stopMovie = true;
+            ps2x::captions::push(stop);
+        }
+        g_mpeg_stub_state.captionMovieLba = lba;
+        g_mpeg_stub_state.captionMovieStarted = false;
+        g_mpeg_stub_state.captionMovieOwner = 0u;
         g_mpeg_stub_state.cdStreamBytesProduced = 0u;
         g_mpeg_stub_state.cdStreamBytesDemuxed = 0u;
         g_mpeg_stub_state.cdStreamEofPending = false;
@@ -2069,6 +2087,15 @@ namespace ps2_stubs
         const uint32_t mpegAddr = getRegU32(ctx, 4);
         {
             std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
+            if (g_mpeg_stub_state.captionMovieStarted && g_mpeg_stub_state.captionMovieOwner == mpegAddr)
+            {
+                ps2x::captions::Event stop;
+                stop.stopMovie = true;
+                ps2x::captions::push(stop);
+                g_mpeg_stub_state.captionMovieStarted = false;
+                g_mpeg_stub_state.captionMovieLba = 0xffffffffu;
+                g_mpeg_stub_state.captionMovieOwner = 0u;
+            }
             g_mpeg_stub_state.callbacksByMpeg.erase(mpegAddr);
             g_mpeg_stub_state.playbackByMpeg.erase(mpegAddr);
         }
@@ -2369,6 +2396,15 @@ namespace ps2_stubs
                 playback.nextPictureTickQ32 = presentationTargetQ32 + frameIntervalQ32;
                 playback.presentationEndTickQ32 = playback.nextPictureTickQ32;
                 haveFrame = true;
+                // Subtitles: the movie's captions start with its first picture, not with the buffering before it.
+                if (!g_mpeg_stub_state.captionMovieStarted && g_mpeg_stub_state.captionMovieLba != 0xffffffffu)
+                {
+                    ps2x::captions::Event event{g_mpeg_stub_state.captionMovieLba, 1};
+                    event.origin = ps2x::captions::Origin::MovieStart;
+                    ps2x::captions::push(event);
+                    g_mpeg_stub_state.captionMovieStarted = true;
+                    g_mpeg_stub_state.captionMovieOwner = mpegAddr;
+                }
                 if (g_mpeg_stub_state.pictureTraceCount < 32u)
                 {
                     PS2_IF_AGRESSIVE_LOGS({

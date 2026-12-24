@@ -13,6 +13,32 @@ screen, with as much or as little of our own nonsense as you want.
 
 > **No game files included!** Play your own damn copy! (USA, SLUS-21503; see [DISC_HASHES.md](DISC_HASHES.md)).
 
+## This Fork: In-Game Subtitles & HDR Fix
+
+This is a fork of [God Hand: Rearmed](https://github.com/God-Hand-Rearmed/God-Hand-Rearmed) that adds two things.
+Both were developed by **Zeneric** with AI assistance (Claude, by Anthropic).
+
+**In-game subtitles and closed captions**
+- Timed English subtitles for the story cutscenes, the movies and the voices you hear in play.
+- *Above the speaker* places a voice heard in play over whoever is talking. Cutscenes stay at the bottom.
+- Optional sound captions and music captions, plus speaker names, text size and background darkness.
+- In **Options > Interface > Subtitles**, in the launcher and in game. Changes apply at once and are saved in
+  `GHR.ini` under `[Subtitles]`.
+- The game's code is not patched. The subtitles follow what the game plays: disc reads, cutscene and movie starts, and
+  sound starts.
+- The lines are in `resources/subtitles/`. To use a corrected set without rebuilding, put both files in a
+  `subtitles/` folder next to `GHR.exe`. See [docs/SUBTITLES.md](docs/SUBTITLES.md).
+- **Transcribed by Zeneric** using [OpenAI Whisper](https://github.com/openai/whisper) (large-v3) on the disc's audio.
+  For cutscenes, movies and voice streams, the voices were first separated from the music with
+  [Demucs](https://github.com/facebookresearch/demucs). Machine transcription is imperfect, so some lines are wrong;
+  corrections are welcome.
+
+**HDR fix**
+- With HDR on in Windows, quitting the game could leave the desktop dark until HDR was switched off and on again. On
+  exit the game now gives the window's swap chain back to Windows and leaves full screen before it closes.
+
+What changed, file by file: [changelog.txt](changelog.txt).
+
 <!-- MEDIA: assets/readme/hero.gif — the hero shot: a fight at 60 FPS, widescreen -->
 
 ## Get It Running
@@ -296,6 +322,16 @@ Every option, with the same help text you'll see in the launcher and in game.
 
 - **FPS Counter:** Framerate and game speed statistics.
 
+**Subtitles** (this fork)
+
+- **Subtitles:** Timed lines for cutscenes, movies & voices heard in play.
+  - **Speaker Names:** The speaker's name over the line, where it's known.
+  - **Position:** Voices heard in play can sit over whoever says them. Cutscenes & the rest stay at the bottom. *Bottom of the screen / Above the speaker*
+  - **Text Size:** How big the subtitles are. *50% to 200%*
+- **Sound Captions:** Describes sounds & grunts: [glass breaks], [groans].
+- **Music Captions:** Names the music when a track starts.
+- **Background:** How dark the box behind each line is. *0% to 100%*
+
 </details>
 <details>
 <summary><b>Gameplay</b></summary>
@@ -437,6 +473,10 @@ Building it yourself, or curious how it works? See [docs/BUILDING.md](docs/BUILD
 
 God Hand: Rearmed is directed, play-tested and written by K, built with AI assistance (Claude by Anthropic), with ideas
 and testing from the boys.
+
+This fork's in-game subtitles and HDR fix: developed by **Zeneric** with AI assistance (Claude by Anthropic). Subtitles
+transcribed by Zeneric with [OpenAI Whisper](https://github.com/openai/whisper) and
+[Demucs](https://github.com/facebookresearch/demucs).
 
 **Built on**
 - [LasVola/godhand-recomp](https://github.com/LasVola/godhand-recomp): the recompilation God Hand: Rearmed started from

@@ -1,4 +1,5 @@
 #include "kamite/audio/spu2.h"
+#include "ps2x/caption_events.h"
 
 #include "runtime/ps2_save_state.h"
 
@@ -1007,6 +1008,21 @@ namespace kamite::audio
         Voice &voice = m_voices[core][index];
         if (voice.startA & 7u)
             voice.startA = ((voice.startA + 8u) & ~7u) & kAddressMask;
+        {
+            // Subtitles: the sample's first 64 bytes after its leading ADPCM block (that one can be rewritten for
+            // looping) say which sound this is; the captions look its lines up by them.
+            ps2x::captions::Event event;
+            for (uint32_t n = 0; n < event.sample.size(); n += 2)
+            {
+                const uint16_t word = m_ram[(voice.startA + 8u + n / 2u) & kAddressMask];
+                event.sample[n] = static_cast<unsigned char>(word);
+                event.sample[n + 1] = static_cast<unsigned char>(word >> 8);
+            }
+            const uint32_t base = core * kCoreStride + index * 0x10u;
+            const float l = float(std::abs(volume(reg(base)))), r = float(std::abs(volume(reg(base + 2u))));
+            event.pan = (r - l) / std::max(1.0f, l + r);
+            ps2x::captions::pushSample(event, core, index);
+        }
         voice.nextA = voice.startA;
         voice.sampleIndex = kSamplesPerBlock;
         voice.counter = 0;
