@@ -28,6 +28,7 @@
 // name it writes the full image (the wall at 6x, the strip from the texture pack's image of the original texture when
 // there is one, else the disc's scaled up) into cache/hd-options (kept between runs) and hands it to the GS.
 #include "kamite/options_screen.h"
+#include "kamite/captions.h"
 #include "kamite/paths.h"
 
 #include "kamite/bone_tweaks.h"
@@ -1005,6 +1006,8 @@ namespace kamite::options_screen
                 setSwayBar(on);
             else if (id == "FpsCounter")
                 ps2_host_display::setFpsCounter(on);
+            else if (std::strcmp(s.section, "Subtitles") == 0)
+                captions::applySettings(g_ini);
             else if (id == "ReplacementTextures")
             {
                 if (on != hd_textures::packOn())

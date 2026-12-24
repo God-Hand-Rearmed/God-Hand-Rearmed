@@ -252,6 +252,11 @@ namespace kamite::host_ui
 	}
 	bool PictureRect(float* out) { return g_open && overlay_ui::PresentRect(out); }
 	bool ScreenItemRect(uint32_t index, float* out) { return g_open && overlay_ui::ScreenItemRect(index, out); }
+	bool SetCaptionDraw(CaptionDraw draw)
+	{
+		overlay_ui::SetCaptionDraw(draw); // kept until the overlays open
+		return true;
+	}
 } // namespace kamite::host_ui
 #else
 namespace kamite::host_ui
@@ -266,5 +271,6 @@ namespace kamite::host_ui
 	bool SetScreen(const void*, uint32_t, const char*, uint32_t) { return false; }
 	bool PictureRect(float*) { return false; }
 	bool ScreenItemRect(uint32_t, float*) { return false; }
+	bool SetCaptionDraw(CaptionDraw) { return false; }
 } // namespace kamite::host_ui
 #endif

@@ -28,9 +28,11 @@ namespace ps2x::host
         std::atomic<UiFn> g_ui{nullptr};
         std::atomic<DeviceEventFn> g_uiEvents{nullptr};
         std::atomic<WindowPrepFn> g_windowPrep{nullptr};
+        std::atomic<WindowReleaseFn> g_windowRelease{nullptr};
     } // namespace
 
     void SetWindowPrep(WindowPrepFn fn) { g_windowPrep.store(fn, std::memory_order_release); }
+    void SetWindowRelease(WindowReleaseFn fn) { g_windowRelease.store(fn, std::memory_order_release); }
 
     void SetUi(UiFn fn) { g_ui.store(fn, std::memory_order_release); }
     UiFn Ui() { return g_ui.load(std::memory_order_acquire); }
@@ -352,7 +354,19 @@ namespace ps2x::host
         if (!routed())
             return ::CloseWindow();
         if (g_window)
+        {
+            // The swap chain given back and full screen left before the window goes, so Windows composes the desktop
+            // itself again (and an HDR display gets its SDR brightness back) before the process is ended.
+            if (const WindowReleaseFn release = g_windowRelease.exchange(nullptr, std::memory_order_acq_rel))
+                release();
+            if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN)
+            {
+                SDL_SetWindowFullscreen(g_window, false);
+                SDL_SyncWindow(g_window);
+            }
             SDL_HideWindow(g_window);
+            SDL_SyncWindow(g_window);
+        }
     }
     bool IsWindowFocused() { return routed() ? g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) : ::IsWindowFocused(); }
     bool IsWindowHidden() { return routed() ? !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_HIDDEN) : ::IsWindowHidden(); }

@@ -38,4 +38,18 @@ namespace kamite::host_ui
     // Where the last present put the picture / SetScreen's item (x0 y0 x1 y1, client pixels). False: nowhere
     bool PictureRect(float *out);
     bool ScreenItemRect(uint32_t index, float *out);
+
+    // The subtitles (captions.cpp): drawn at each present over the picture, under the port's screens, the menu and the
+    // OSD. The canvas is the picture's place (client pixels) and three calls good for the present only. Fonts are .ttf
+    // paths; sizes are the font's pixel size; colours RGBA with R in the low byte; text is one line (x y: its top left).
+    struct CaptionCanvas
+    {
+        float x0, y0, x1, y1;
+        float (*measure)(const char *font, const char *text, float size); // the widest line, pixels
+        void (*rect)(float x0, float y0, float x1, float y1, uint32_t rgba);
+        void (*text)(const char *font, const char *text, float x, float y, float size, uint32_t rgba);
+    };
+    using CaptionDraw = void (*)(const CaptionCanvas &canvas);
+    // Any thread; nullptr: none. False: the overlays aren't in the build.
+    bool SetCaptionDraw(CaptionDraw draw);
 } // namespace kamite::host_ui

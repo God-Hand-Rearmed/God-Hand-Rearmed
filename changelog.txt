@@ -1,0 +1,50 @@
+God Hand: Rearmed - Subtitles & HDR exit fix
+=============================================
+Created by Zeneric, with AI assistance (Claude, by Anthropic).
+Subtitles transcribed by Zeneric with OpenAI Whisper (large-v3) and Demucs vocal separation.
+
+Subtitles and closed captions
+-----------------------------
+- Timed English subtitles for cutscenes, movies (the Clover logo and the rest) and the voices heard in play.
+- New Interface > Subtitles settings in the launcher and the in-game OPTIONS screen. They take effect at once and are
+  saved in GHR.ini under [Subtitles]:
+    Subtitles        on / off (default on)
+    Speaker Names    the speaker's name over the line, where it is known (default on)
+    Position         Bottom, or Above the speaker: a voice heard in play is shown over whoever says it (default Bottom)
+    Text Size        50% to 200% (default 100%)
+    Sound Captions   describes sounds and grunts (default off)
+    Music Captions   names the music when a track starts (default off)
+    Background       how dark the box behind each line is, 0% to 100% (default 75%)
+- The lines are in resources/subtitles/ (audio.tsv, subtitles_en.tsv). Put both files in a subtitles/ folder next to
+  GHR.exe to use your own or a corrected set without rebuilding.
+- The game's code is not changed. The captions only watch disc reads, the ADX player starting a cutscene line, the end
+  of a cutscene, the movie stream and its first picture, and SPU2 sound starts. Above the speaker uses the sound
+  driver's voice list and the game's own camera projection.
+- Drawn on the ImGui overlay, under the menus and screens, with the fonts the port already ships (Roboto, Archivo
+  Narrow).
+- The text comes from speech recognition on the disc's audio: the voices separated from the music and effects first
+  (Demucs htdemucs), then transcribed with Whisper large-v3. Cutscenes have 535 lines over 65 of 70 scenes, movies 67.
+  Some lines are still wrong and need proofreading.
+- Details: docs/SUBTITLES.md.
+
+HDR: dark desktop after quitting
+--------------------------------
+- Fixed: with HDR on in Windows, quitting the game could leave the desktop dark until HDR was switched off and on.
+  The game ended its process while its window's swap chain was still claimed and the window could still be full
+  screen. On exit it now stops the render thread, waits for the GPU, gives the swap chain back
+  (SDL_ReleaseWindowFromGPUDevice), leaves full screen, and only then hides the window.
+
+Files
+-----
+New:      src/kamite/captions.cpp, captions.h, caption_adx.h, caption_spatial.h
+          runtime/ps2xIOP/include/ps2x/caption_events.h, caption_spatial.h
+          resources/subtitles/audio.tsv, subtitles_en.tsv
+          docs/SUBTITLES.md, changelog.txt
+Changed:  runtime/ps2xIOP/src/emulator/imports/iop_cdvd.cpp      (disc reads)
+          runtime/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp         (disc reads, movie stream start/stop)
+          runtime/ps2xRuntime/src/lib/Kernel/Stubs/MPEG.cpp, .h   (movie first picture / end)
+          src/kamite/audio/spu2.cpp                               (sound starts)
+          src/kamite/render/ui/overlay_ui.cpp, .h, host_ui.cpp, .h (drawing)
+          src/kamite/settings_table.cpp, options_screen.cpp       (settings)
+          src/main.cpp, src/CMakeLists.txt, GHR.ini
+          runtime/ps2xRuntime/src/lib/ps2_host.cpp, include/ps2_host.h, src/kamite/render/gpu/renderer.cpp (HDR exit fix)

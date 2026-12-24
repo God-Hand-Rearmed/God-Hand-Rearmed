@@ -25,6 +25,7 @@
 #include "kamite/menu_mouse.h"
 #include "kamite/menu_screens.h"
 #include "kamite/options_screen.h"
+#include "kamite/captions.h"
 #include "kamite/style_presets.h"
 #include "kamite/strafing_tiger.h"
 #include "kamite/buck_breaker.h"
@@ -435,6 +436,14 @@ namespace
         {"game", "swaybar", "KAMITE_SWAY_BAR"},
         {"game", "money", "KAMITE_MONEY"},
         {"game", "cash", "KAMITE_CASH"},
+        // [Subtitles] (captions.cpp reads GHR.ini itself; the variables let a run set them too)
+        {"subtitles", "subtitles", "KAMITE_SUBTITLES"},
+        {"subtitles", "speakernames", "KAMITE_SUBTITLE_NAMES"},
+        {"subtitles", "position", "KAMITE_SUBTITLE_POSITION"},
+        {"subtitles", "textsize", "KAMITE_SUBTITLE_SIZE"},
+        {"subtitles", "background", "KAMITE_SUBTITLE_BACKGROUND"},
+        {"subtitles", "soundcaptions", "KAMITE_SOUND_CAPTIONS"},
+        {"subtitles", "musiccaptions", "KAMITE_MUSIC_CAPTIONS"},
         {"mods", "character", "KAMITE_CHARACTER"},
         {"mods", "costume", "KAMITE_COSTUME"},
         {"mods", "loadorder", "KAMITE_MOD_ORDER"},
@@ -1300,6 +1309,7 @@ int main(int argc, char *argv[])
         kamite::tutorial_text::install(runtime.memory().getRDRAM()); // Tutorial 1 (Modern's switch and Auto), Tutorial 2 (the roulette's buttons)
         kamite::layout_fixes::install(); // the game's own mistakes in its 2D layouts (the title's copyright line)
         kamite::options_screen::install(runtime, exeDir); // the title and pause Options open God Hand: Rearmed's own screen
+        kamite::captions::install(runtime, exeDir); // subtitles & closed captions ([Subtitles]; resources/subtitles)
         kamite::menu_screens::install(runtime); // the mouse in the game's sub screens (the map, the shop...)
         kamite::hotkeys::install(exeDir / "GHR.ini"); // [Hotkeys]: the port's shortcut keys
         kamite::dev_menu::install(exeDir / "GHR.ini"); // F2: the dev menu's tab order, Display and Gameplay

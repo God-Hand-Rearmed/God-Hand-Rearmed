@@ -3583,6 +3583,9 @@ namespace kamite::gpu
 		std::atomic<const char*> g_apiName{"none yet"}; // ApiName
 
 		// the host thread (ps2x::host presenter): our device opened and the render thread started at the first call, the window
+		// The host thread: the window is the device's (SDL_ClaimWindowForGPUDevice), until ReleaseWindow gives it back
+		bool g_windowClaimed = false;
+
 		// claimed, then each call presents the latest shown picture once (waiting a little for a new one)
 		void PresentOnHost()
 		{
@@ -3593,7 +3596,7 @@ namespace kamite::gpu
 			if (!win)
 				return;
 			kamite::host_ui::Tick(); // the host UI's hotkeys, whether this call presents or not
-			static bool claimed = false;
+			bool& claimed = g_windowClaimed;
 			static SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
 			static bool modeSet = false;
 			static u64 presentedSeq = 0;
@@ -4116,7 +4119,40 @@ namespace kamite::gpu
 
 	const char* ApiName() { return g_apiName; }
 
-	void InstallWindowPrep() { ps2x::host::SetWindowPrep(&PrepareWindow); }
+	// At exit (ps2x::host::CloseHostWindow, the host thread, after the game thread has stopped): the render thread stopped and
+	// the window's swap chain given back to Windows before the process is ended. Ended with the swap chain still claimed, a
+	// full-screen flip-model swap chain on an HDR display could leave the desktop dark (its SDR brightness wrong) until HDR
+	// was switched off and on again in Windows' settings.
+	void ReleaseWindow()
+	{
+		Shared& s = S();
+		if (!s.renderer)
+			return;
+		{
+			std::lock_guard<std::mutex> lock(s.m);
+			s.stop = true;
+			s.on = false;
+			s.cv.notify_one();
+			s.room_cv.notify_all();
+		}
+		if (s.thread.joinable())
+			s.thread.join();
+		s.present_failed = true; // no present after this one
+		SDL_Window* win = static_cast<SDL_Window*>(ps2x::host::sdlWindow());
+		SDL_GPUDevice* dev = s.renderer->Device();
+		if (!g_windowClaimed || !win || !dev || std::strcmp(g_apiName, "OpenGL ES") == 0)
+			return;
+		SDL_WaitForGPUIdle(dev);
+		SDL_ReleaseWindowFromGPUDevice(dev, win);
+		g_windowClaimed = false;
+		std::fprintf(stderr, "[gpu] the window's swap chain released at exit\n");
+	}
+
+	void InstallWindowPrep()
+	{
+		ps2x::host::SetWindowPrep(&PrepareWindow);
+		ps2x::host::SetWindowRelease(&ReleaseWindow);
+	}
 
 	void End(std::FILE* report)
 	{
