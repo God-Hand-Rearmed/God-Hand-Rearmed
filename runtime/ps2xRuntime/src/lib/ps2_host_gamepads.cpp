@@ -17,6 +17,17 @@ namespace ps2_host_gamepads
 {
     namespace
     {
+#if defined(__ANDROID__)
+        // no GLFW there (raylib on its SDL platform): SDL reads every controller
+        struct GlfwGamepadState
+        {
+            unsigned char buttons[15];
+            float axes[6];
+        };
+        int glfwJoystickIsGamepad(int) { return 0; }
+        int glfwGetGamepadState(int, GlfwGamepadState *) { return 0; }
+        const char *glfwGetGamepadName(int) { return nullptr; }
+#else
         extern "C"
         {
             struct GlfwGamepadState
@@ -28,6 +39,7 @@ namespace ps2_host_gamepads
             int glfwGetGamepadState(int jid, GlfwGamepadState *state);
             const char *glfwGetGamepadName(int jid);
         }
+#endif
 
         bool sdlRequested()
         {

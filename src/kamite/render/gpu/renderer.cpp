@@ -3134,7 +3134,7 @@ namespace kamite::gpu
 				}
 				std::sort(m_dumpFrames.begin(), m_dumpFrames.end());
 			}
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 			// no window yet (the swap's step 4): SDL3 is built without X11 / Wayland here, its offscreen driver loads Vulkan
 			if (!std::getenv("SDL_VIDEO_DRIVER"))
 				SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");

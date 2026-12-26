@@ -8,8 +8,10 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <cfenv>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
@@ -226,9 +228,19 @@ namespace kamite::character_build
                 const char *first = s.data() + i;
                 if (end > i && *first == '+')
                     return fail("bad number");
+#if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION < 200000
+                // libc++ before LLVM 20 (NDK r28) has no floating-point from_chars: strtod, also correctly rounded, over
+                // a terminated copy of the same characters (digits, signs, '.', 'e': nothing locale-dependent).
+                const std::string text(first, s.data() + end);
+                char *stop = nullptr;
+                out.number = std::strtod(text.c_str(), &stop);
+                if (text.empty() || stop != text.c_str() + text.size())
+                    return fail("bad number");
+#else
                 const auto r = std::from_chars(first, s.data() + end, out.number);
                 if (r.ec != std::errc() || r.ptr != s.data() + end)
                     return fail("bad number");
+#endif
                 out.kind = Json::Kind::Number;
                 i = end;
                 return true;

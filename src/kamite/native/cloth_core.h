@@ -23,14 +23,19 @@ namespace kamite::native::cloth
     // NaNs untouched) and the operand is unknown, so nothing folds; one andps per operand. Until Dec 3 it was a volatile
     // copy (K's A/B, Dec 3: no measurable difference on MSVC; the mask kept as the simpler of the two). The sandbox builds the MSVC path with GCC: -DKAMITE_OPAQUE_MASK.
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(KAMITE_OPAQUE_VOLATILE) && !defined(KAMITE_OPAQUE_MASK)
+#if defined(__aarch64__)
+#define KM_OPAQUE_REG "+w" // ARM64 (Android): a SIMD / FP register; __m128 is sse2neon's float32x4_t there
+#else
+#define KM_OPAQUE_REG "+x" // an SSE register
+#endif
     KM_NATIVE_INLINE float opaque(float v)
     {
-        __asm__ volatile("" : "+x"(v));
+        __asm__ volatile("" : KM_OPAQUE_REG(v));
         return v;
     }
     KM_NATIVE_INLINE __m128 opaque(__m128 v)
     {
-        __asm__ volatile("" : "+x"(v));
+        __asm__ volatile("" : KM_OPAQUE_REG(v));
         return v;
     }
 #elif defined(KAMITE_OPAQUE_VOLATILE) // the old MSVC path on GCC (the sandbox)

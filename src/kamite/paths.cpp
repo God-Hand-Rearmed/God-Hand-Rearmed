@@ -56,6 +56,12 @@ namespace kamite::paths
                 Folders out;
                 out.program = findProgramDir();
                 std::error_code error;
+#if defined(__ANDROID__)
+                // The process is the system's (/proc/self/exe is app_process): the APK's resources are unpacked into the
+                // play folder (android_platform.cpp, which sets KAMITE_HOME before anything asks)
+                if (const char *home = std::getenv("KAMITE_HOME"); home && *home)
+                    out.program = home;
+#endif
 #if defined(_WIN32)
                 // Windows keeps everything next to GHR.exe, as it always has: KAMITE_HOME is the Linux AppImage's
                 // (its AppRun sets it), and a narrow getenv would mangle a non-ANSI path there anyway.

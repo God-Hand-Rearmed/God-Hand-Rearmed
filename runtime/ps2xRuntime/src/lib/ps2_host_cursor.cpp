@@ -26,10 +26,17 @@ extern "C"
         int height;
         unsigned char *pixels;
     };
+#if defined(__ANDROID__) // no GLFW there (raylib on its SDL platform): the game's SDL window has SDL's cursor
+    static GLFWwindow *glfwGetCurrentContext(void) { return nullptr; }
+    static GLFWcursor *glfwCreateCursor(const GLFWimage *, int, int) { return nullptr; }
+    static void glfwSetCursor(GLFWwindow *, GLFWcursor *) {}
+    static void glfwDestroyCursor(GLFWcursor *) {}
+#else
     GLFWwindow *glfwGetCurrentContext(void);
     GLFWcursor *glfwCreateCursor(const GLFWimage *image, int xhot, int yhot);
     void glfwSetCursor(GLFWwindow *window, GLFWcursor *cursor);
     void glfwDestroyCursor(GLFWcursor *cursor);
+#endif
 }
 
 namespace ps2_host_cursor

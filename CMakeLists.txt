@@ -38,8 +38,8 @@ set(PS2X_ENABLE_FFMPEG ${KAMITE_FFMPEG} CACHE BOOL "" FORCE)
 option(KAMITE_SDL_INPUT "Read controllers through SDL3" ON)
 set(PS2X_ENABLE_SDL_INPUT ${KAMITE_SDL_INPUT} CACHE BOOL "" FORCE)
 # The renderer (src/kamite/render/gpu, on SDL_GPU). Builds SDL3 with its GPU and video subsystems and the shaders while the game
-# builds (src/kamite/render/gpu/shaderc). Windows and Linux.
-if(WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
+# builds (src/kamite/render/gpu/shaderc). Windows, Linux and Android.
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID)
     set(KAMITE_GPU_DEFAULT ON)
 else()
     set(KAMITE_GPU_DEFAULT OFF)
@@ -67,6 +67,20 @@ set(PS2X_ENABLE_SCCACHE OFF CACHE BOOL "" FORCE)
 # the port runs on has it, the Steam Deck's Zen 2 included. No -mfma: the VU code must not contract into FMA.
 if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     add_compile_options(-msse4.1)
+endif()
+# ARM64 (Android): the SSE intrinsics of the runtime, the port and the generated code go through sse2neon
+# (thirdparty/sse2neon: its x86/ folder answers <immintrin.h> and friends), with x86's NaN rule for min / max. No FMA
+# contraction anywhere: every ARM64 CPU has FMA and Clang contracts a * b + c by default, which an x86 build without
+# -mfma never does, so the PS2's float results would drift from the PC's.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+    include_directories(BEFORE "${CMAKE_SOURCE_DIR}/thirdparty/sse2neon/x86")
+    add_compile_definitions(SSE2NEON_PRECISE_MINMAX=1)
+    add_compile_options(-ffp-contract=off)
+endif()
+# Android: no stack canaries (the NDK's -fstack-protector-strong would check every generated function with a local array)
+# and no frame pointer (a register more for the generated code); crash logs unwind by the tables.
+if(ANDROID)
+    add_compile_options(-fno-stack-protector -fomit-frame-pointer)
 endif()
 
 # No build machine's folders in the shipped binaries (issue #22's assert showed the builder's user folder): __FILE__
@@ -101,6 +115,9 @@ if(KAMITE_GPU AND TARGET kamite)
     if(KAMITE_GPU_SHADERC)
         set(KAMITE_GPU_SHADERC_EXE "${KAMITE_GPU_SHADERC}")
         set(KAMITE_GPU_SHADERC_DEP "")
+    elseif(CMAKE_CROSSCOMPILING)
+        # gpu_shaderc runs while the game builds, so it is the build machine's: tools/android/build_apk.py builds it first
+        message(FATAL_ERROR "A cross build needs -DKAMITE_GPU_SHADERC=<gpu_shaderc built for this machine>")
     else()
         include("${CMAKE_SOURCE_DIR}/src/kamite/render/gpu/shaderc/shaderc.cmake")
         include("${CMAKE_SOURCE_DIR}/src/kamite/render/gpu/shaderc/spirv_cross.cmake")
@@ -150,8 +167,8 @@ endif()
 # KAMITE_LINUX_LTO: the same on Linux with the portable (zig / clang) toolchain, as ThinLTO: the runtime, the IOP and the
 # port sources. The generated code stays out, as on
 # Windows. Float results don't change: no fast-math, and the native files' -ffp-contract=off lives in their IR.
-option(KAMITE_LINUX_LTO "ThinLTO of the runtime, the IOP and the port on Linux (not the generated code)" ON)
-if(KAMITE_LINUX_PORTABLE AND KAMITE_LINUX_LTO AND TARGET kamite)
+option(KAMITE_LINUX_LTO "ThinLTO of the runtime, the IOP and the port on Linux and Android (not the generated code)" ON)
+if((KAMITE_LINUX_PORTABLE OR ANDROID) AND KAMITE_LINUX_LTO AND TARGET kamite)
     set(KAMITE_THIN_LTO $<$<CONFIG:RelWithDebInfo,Release>:-flto=thin>)
     foreach(target ps2_runtime ps2_iop kamite)
         target_compile_options(${target} PRIVATE ${KAMITE_THIN_LTO})

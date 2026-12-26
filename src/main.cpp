@@ -73,14 +73,17 @@
 #include "kamite/camera.h"
 #if KAMITE_HAS_LAUNCHER
 #include "kamite/launcher.h"
-#include "kamite/layout_fixes.h"
 #endif
+#include "kamite/layout_fixes.h"
 #include "kamite/pc_sampler.h"
 #include "kamite/native/native.h"
 #include "kamite/thread_policy.h"
 #include "kamite/paths.h"
 #include "kamite/steam_deck.h"
 #include "kamite/crash_posix.h"
+#if defined(__ANDROID__)
+#include "kamite/android_platform.h"
+#endif
 
 #if defined(PS2X_ENABLE_DEBUG_UI)
 #include "ps2_debug_panel.h"
@@ -595,10 +598,14 @@ namespace
         {
             // A Steam Deck starts in borderless full screen with the picture matching its 16:10 screen; only a fresh
             // file gets that, so a player's own choice is never overwritten.
+#if defined(__ANDROID__)
+            constexpr bool deck = true; // a handheld too: full screen, the screen's own shape, 2x
+#else
             const bool deck = kamite::steam_deck::detected();
+#endif
             std::ofstream(iniPath, std::ios::binary) << (deck ? kamite::steam_deck::withDeckDefaults(kamite::kDefaultIni)
                                                               : std::string(kamite::kDefaultIni));
-            notes.push_back("wrote the default " + iniPath.string() + (deck ? " (Steam Deck: full screen, AspectRatio=auto, 2x)" : ""));
+            notes.push_back("wrote the default " + iniPath.string() + (deck ? " (a handheld: full screen, AspectRatio=auto, 2x)" : ""));
         }
         kamite::IniFile ini;
         if (!ini.load(iniPath))
@@ -900,7 +907,11 @@ namespace kamite
     }
 }
 
+#if defined(__ANDROID__)
+int kamite_main(int argc, char *argv[]) // SDLActivity enters at GHR_main (kamite/android_platform.cpp), which runs this
+#else
 int main(int argc, char *argv[])
+#endif
 {
 #if defined(_WIN32)
     // A Windows-subsystem program (no console window of its own: src/CMakeLists.txt). Started from a console, it writes there
@@ -912,7 +923,10 @@ int main(int argc, char *argv[])
         freopen_s(&ignored, "CONOUT$", "w", stderr);
     }
 #endif
-#if defined(__linux__)
+#if defined(__ANDROID__)
+    // Before anything reads KAMITE_HOME or the resources. (Thread stacks: its pthread_create wrap.)
+    kamite::android_platform::prepare();
+#elif defined(__linux__)
     // Every thread's stack as on Windows, where GHR.exe links with /STACK:16777216 (src/CMakeLists.txt) and every new
     // thread takes that size: guest code runs on the runtime's GameThread (ps2_runtime.cpp), and its deep call chains
     // need it. Linux threads otherwise get RLIMIT_STACK (often 8 MB, and only 2 MB when the limit is unlimited).

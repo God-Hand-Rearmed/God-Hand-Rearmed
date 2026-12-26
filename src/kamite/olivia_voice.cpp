@@ -18,6 +18,7 @@
 #include <mutex>
 #include <random>
 #include <string>
+#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -366,7 +367,18 @@ namespace kamite::olivia_voice
 
     namespace
     {
-        std::jthread g_preload; // after the lines (destroyed first: asked to stop, joined)
+        // After the lines (destroyed first: asked to stop, joined). std::jthread by hand: the Android NDK's libc++ has none.
+        struct Preload
+        {
+            std::atomic<bool> stop{false};
+            std::thread thread;
+            ~Preload()
+            {
+                stop.store(true);
+                if (thread.joinable())
+                    thread.join();
+            }
+        } g_preload;
     }
 
     void preload()
@@ -390,14 +402,14 @@ namespace kamite::olivia_voice
                     work.emplace_back(&line, level);
             }
         }
-        if (work.empty() || g_preload.joinable())
+        if (work.empty() || g_preload.thread.joinable())
             return;
-        g_preload = std::jthread([work = std::move(work)](std::stop_token stop) {
+        g_preload.thread = std::thread([work = std::move(work)] {
             const auto start = std::chrono::steady_clock::now();
             int done = 0;
             for (const auto &[line, target] : work)
             {
-                if (stop.stop_requested())
+                if (g_preload.stop.load())
                     return;
                 {
                     std::lock_guard<std::mutex> lock(g_lock);

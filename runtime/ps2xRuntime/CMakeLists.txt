@@ -72,35 +72,6 @@ else()
     set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
 
-    if(PS2X_IS_ANDROID)
-        set(PLATFORM "Android" CACHE STRING "" FORCE)
-    endif()
-
-    FetchContent_Declare(
-        raylib
-        GIT_REPOSITORY "https://github.com/raysan5/raylib.git"
-        GIT_TAG "5.5" # we will migrate to 4.2.0 later, trust me it will be better
-        GIT_PROGRESS TRUE
-    )
-    FetchContent_MakeAvailable(raylib)
-
-    # Linux desktop: GLFW opens libGL / libEGL itself at run time (dlopen) and rlgl reaches every GL function through
-    # glad's pointers, so nothing needs libOpenGL / libGLX at link time. raylib's CMake links them anyway, which ties
-    # the executable to the build machine's GL path (a Nix store path, or a distro's libGL that a Steam Deck or a
-    # container may lack). Dropped here: the binary then loads whichever GL driver the player's system has.
-    if(UNIX AND NOT APPLE AND NOT PS2X_IS_ANDROID AND TARGET raylib)
-        get_target_property(PS2X_RAYLIB_LINKS raylib INTERFACE_LINK_LIBRARIES)
-        if(PS2X_RAYLIB_LINKS)
-            list(FILTER PS2X_RAYLIB_LINKS EXCLUDE REGEX "(^|[/:])(lib)?(OpenGL|GLX|GL)(\\.so[.0-9]*)?>?$|OpenGL::")
-            set_target_properties(raylib PROPERTIES INTERFACE_LINK_LIBRARIES "${PS2X_RAYLIB_LINKS}")
-        endif()
-        get_target_property(PS2X_RAYLIB_PRIVATE raylib LINK_LIBRARIES)
-        if(PS2X_RAYLIB_PRIVATE)
-            list(FILTER PS2X_RAYLIB_PRIVATE EXCLUDE REGEX "(^|[/:])(lib)?(OpenGL|GLX|GL)(\\.so[.0-9]*)?>?$|OpenGL::")
-            set_target_properties(raylib PROPERTIES LINK_LIBRARIES "${PS2X_RAYLIB_PRIVATE}")
-        endif()
-    endif()
-
     # SDL3 for the controllers only (ps2_host_gamepads.cpp: PCSX2's "SDL-<n>" numbering, vibration, PlayStation
     # controllers without Steam/DS4Windows); the window stays raylib's. Built as SDL3.dll next to the executable, which
     # a launcher can also load to list the controllers. PS2X_SDL_INPUT=0 at run time reads GLFW's gamepads instead.
@@ -109,20 +80,22 @@ else()
     option(PS2X_ENABLE_SDL_GPU "Build SDL3's GPU subsystem (the new renderer)" OFF)
     # Linux desktop too (the Steam Deck included): libSDL3.so.0 next to GHR (its RPATH is $ORIGIN, src/CMakeLists.txt).
     # SDL3 opens udev, hidapi's hidraw and evdev itself at run time, so nothing more is linked.
-    if((PS2X_ENABLE_SDL_INPUT OR PS2X_ENABLE_SDL_GPU) AND (WIN32 OR (UNIX AND NOT APPLE AND NOT PS2X_IS_ANDROID)))
+    if((PS2X_ENABLE_SDL_INPUT OR PS2X_ENABLE_SDL_GPU) AND (WIN32 OR (UNIX AND NOT APPLE)))
         set(SDL_SHARED ON CACHE BOOL "" FORCE)
         set(SDL_STATIC OFF CACHE BOOL "" FORCE)
         set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
         set(SDL_TESTS OFF CACHE BOOL "" FORCE)
         set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
         set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
-        foreach(subsystem AUDIO GPU RENDER CAMERA DIALOG TRAY POWER)
-            set(SDL_${subsystem} OFF CACHE BOOL "" FORCE)
-        endforeach()
-        if(PS2X_ENABLE_SDL_GPU)
-            set(SDL_GPU ON CACHE BOOL "" FORCE)
+        if(NOT PS2X_IS_ANDROID) # Android keeps SDL's defaults: its Java side calls into most of SDL
+            foreach(subsystem AUDIO GPU RENDER CAMERA DIALOG TRAY POWER)
+                set(SDL_${subsystem} OFF CACHE BOOL "" FORCE)
+            endforeach()
+            if(PS2X_ENABLE_SDL_GPU)
+                set(SDL_GPU ON CACHE BOOL "" FORCE)
+            endif()
         endif()
-        if(NOT WIN32)
+        if(NOT WIN32 AND NOT PS2X_IS_ANDROID)
             # The controllers use only SDL_INIT_GAMEPAD (ps2_host_gamepads.cpp); the window is raylib's. Without its video
             # subsystem SDL3 needs none of X11 / Wayland, and it keeps the joystick, gamepad, haptic, hidapi and
             # events pieces the controllers use. Windows keeps its video subsystem as before. The new renderer
@@ -156,7 +129,45 @@ else()
         endif()
     endif()
 
-    if(PS2X_ENABLE_DEBUG_UI AND NOT PS2X_IS_ANDROID)
+    if(PS2X_IS_ANDROID)
+        # raylib never opens a window there (ps2_host.cpp's SDL one is the only one): it is the audio device, images and
+        # fonts. Its SDL platform (rcore_desktop_sdl.c, which takes SDL3 too) needs no native_app_glue. raylib 5.5's
+        # CMake asks for SDL2 by name: SDL2::SDL2 here is SDL3, with its SDL3/ folder on the path for #include "SDL.h".
+        set(PLATFORM "SDL" CACHE STRING "" FORCE)
+        set(OPENGL_VERSION "ES 2.0" CACHE STRING "" FORCE)
+        add_library(SDL2::SDL2 INTERFACE IMPORTED GLOBAL)
+        target_link_libraries(SDL2::SDL2 INTERFACE SDL3::SDL3-shared)
+        target_include_directories(SDL2::SDL2 INTERFACE "${sdl3_SOURCE_DIR}/include/SDL3")
+        file(WRITE "${CMAKE_BINARY_DIR}/sdl2-is-sdl3/SDL2Config.cmake" "# SDL2::SDL2 is made in runtime/ps2xRuntime/CMakeLists.txt\n")
+        set(SDL2_DIR "${CMAKE_BINARY_DIR}/sdl2-is-sdl3")
+    endif()
+
+    FetchContent_Declare(
+        raylib
+        GIT_REPOSITORY "https://github.com/raysan5/raylib.git"
+        GIT_TAG "5.5" # we will migrate to 4.2.0 later, trust me it will be better
+        GIT_PROGRESS TRUE
+    )
+    FetchContent_MakeAvailable(raylib)
+
+    # Linux desktop: GLFW opens libGL / libEGL itself at run time (dlopen) and rlgl reaches every GL function through
+    # glad's pointers, so nothing needs libOpenGL / libGLX at link time. raylib's CMake links them anyway, which ties
+    # the executable to the build machine's GL path (a Nix store path, or a distro's libGL that a Steam Deck or a
+    # container may lack). Dropped here: the binary then loads whichever GL driver the player's system has.
+    if(UNIX AND NOT APPLE AND NOT PS2X_IS_ANDROID AND TARGET raylib)
+        get_target_property(PS2X_RAYLIB_LINKS raylib INTERFACE_LINK_LIBRARIES)
+        if(PS2X_RAYLIB_LINKS)
+            list(FILTER PS2X_RAYLIB_LINKS EXCLUDE REGEX "(^|[/:])(lib)?(OpenGL|GLX|GL)(\\.so[.0-9]*)?>?$|OpenGL::")
+            set_target_properties(raylib PROPERTIES INTERFACE_LINK_LIBRARIES "${PS2X_RAYLIB_LINKS}")
+        endif()
+        get_target_property(PS2X_RAYLIB_PRIVATE raylib LINK_LIBRARIES)
+        if(PS2X_RAYLIB_PRIVATE)
+            list(FILTER PS2X_RAYLIB_PRIVATE EXCLUDE REGEX "(^|[/:])(lib)?(OpenGL|GLX|GL)(\\.so[.0-9]*)?>?$|OpenGL::")
+            set_target_properties(raylib PROPERTIES LINK_LIBRARIES "${PS2X_RAYLIB_PRIVATE}")
+        endif()
+    endif()
+
+    if(PS2X_ENABLE_DEBUG_UI)
         FetchContent_Declare(
             imgui
             GIT_REPOSITORY https://github.com/ocornut/imgui.git
@@ -180,6 +191,7 @@ else()
         )
         target_include_directories(imgui PUBLIC "${PS2X_IMGUI_SOURCE_DIR}")
 
+        if(NOT PS2X_IS_ANDROID) # the launcher's and the debugger's (raylib's window); the overlays need Dear ImGui alone
         FetchContent_Declare(
             rlImGui
             GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
@@ -199,6 +211,7 @@ else()
         )
         target_include_directories(rlImGui PUBLIC "${PS2X_RLIMGUI_SOURCE_DIR}")
         target_link_libraries(rlImGui PUBLIC raylib imgui)
+        endif()
     endif()
 endif()
 
@@ -541,7 +554,6 @@ if(PS2X_IS_ANDROID)
         ${RUNNER_SRC_FILES}
     )
 
-    target_link_options(ps2EntryRunner PRIVATE "-Wl,--undefined=ANativeActivity_onCreate")
 else()
     add_executable(ps2EntryRunner
         ${RUNNER_SRC_FILES}

@@ -14,6 +14,9 @@
 
 #define GL_GLES_PROTOTYPES 0 // the functions come from the context (LoadGl)
 #include <GLES3/gl3.h>		 // thirdparty/khronos
+#if defined(__ANDROID__)
+#include <EGL/egl.h> // the NDK's
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -44,6 +47,9 @@ namespace
 	SDL_GLContext g_last_gl = nullptr; // the context whose GL calls came last
 	void TakeTurn()
 	{
+#if defined(__ANDROID__)
+		return; // no Direct3D there, and SDL can't make the render thread's context current again (CurrentWithoutWindow)
+#endif
 		SDL_GLContext cur = SDL_GL_GetCurrentContext();
 		if (!cur || cur == g_last_gl)
 			return;
@@ -452,6 +458,27 @@ namespace
 		c.dead.clear();
 	}
 
+#if defined(__ANDROID__)
+	// Android has one window (SDL_androidwindow.c), so no hidden one for the second context, and SDL's MakeCurrent without a
+	// window leaves no context current there (SDL_androidgl.c): EGL itself, without a surface where the driver allows it
+	// (EGL_KHR_surfaceless_context), else on a small off-screen one. SDL's EGL contexts are EGLContexts.
+	bool CurrentWithoutWindow(SDL_GLContext gl)
+	{
+		const EGLDisplay display = static_cast<EGLDisplay>(SDL_EGL_GetCurrentDisplay());
+		const EGLContext context = reinterpret_cast<EGLContext>(gl);
+		const char* extensions = eglQueryString(display, EGL_EXTENSIONS);
+		EGLSurface surface = EGL_NO_SURFACE;
+		if (!extensions || !std::strstr(extensions, "EGL_KHR_surfaceless_context"))
+		{
+			const EGLint size[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+			surface = eglCreatePbufferSurface(display, static_cast<EGLConfig>(SDL_EGL_GetCurrentConfig()), size);
+			if (surface == EGL_NO_SURFACE)
+				return SDL_SetError("eglCreatePbufferSurface: 0x%x", eglGetError());
+		}
+		return eglMakeCurrent(display, surface, surface, context) || SDL_SetError("eglMakeCurrent: 0x%x", eglGetError());
+	}
+#endif
+
 	// This thread's context, made current at its first call (the device's maker has ctx[0], the next thread ctx[1])
 	Ctx& C(SDL_GPUDevice* dev)
 	{
@@ -468,7 +495,12 @@ namespace
 					// the second thread's on a hidden window of its own: a window's surface is current in one thread at a time, and
 					// SDL's "no surface" can quietly leave no context current (its offscreen driver; EGL without surfaceless contexts)
 					SDL_Window* on = &c == &dev->ctx[0] ? dev->window : dev->aux_window;
-					if (!SDL_GL_MakeCurrent(on, c.gl) || SDL_GL_GetCurrentContext() != c.gl || !glGetString(GL_VERSION))
+#if defined(__ANDROID__)
+					const bool current = on ? SDL_GL_MakeCurrent(on, c.gl) : CurrentWithoutWindow(c.gl);
+#else
+					const bool current = SDL_GL_MakeCurrent(on, c.gl) && SDL_GL_GetCurrentContext() == c.gl;
+#endif
+					if (!current || !glGetString(GL_VERSION))
 						std::fprintf(stderr, "[gpu] OpenGL ES: a thread's context can't be made current: %s\n", SDL_GetError());
 					glGenVertexArrays(1, &c.vao);
 					glGenBuffers(1, &c.ubo);

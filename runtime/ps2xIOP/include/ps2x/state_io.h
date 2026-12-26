@@ -178,7 +178,7 @@ namespace ps2x::state
         if constexpr (Ar::kLoading)
         {
             if (present)
-                value.emplace();
+                value.emplace(T{}); // T{} named here: Clang + libstdc++ take a nested struct with default members as not default constructible
             else
                 value.reset();
         }

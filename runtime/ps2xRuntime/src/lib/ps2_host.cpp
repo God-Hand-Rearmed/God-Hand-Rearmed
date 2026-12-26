@@ -172,7 +172,11 @@ namespace ps2x::host
     {
         if (g_window)
             return true;
-#if defined(__linux__)
+#if defined(__ANDROID__)
+        // before SDL's video starts: landscape either way round, and Back is the game's, not the activity's end
+        SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+        SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#elif defined(__linux__)
         // SDL3 is built without Wayland (CMakeLists.txt); GLFW's launcher window is put on X11 too (PreferX11)
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11");
 #endif
@@ -210,6 +214,8 @@ namespace ps2x::host
         const SDL_PropertiesID props = SDL_GetWindowProperties(g_window);
 #if defined(_WIN32)
         return SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+#elif defined(__ANDROID__)
+        return SDL_GetPointerProperty(props, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
 #else
         return reinterpret_cast<void *>(static_cast<uintptr_t>(SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0)));
 #endif
