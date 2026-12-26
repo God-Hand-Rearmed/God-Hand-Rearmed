@@ -108,6 +108,11 @@ namespace kamite::settings
         constexpr int kVolumes[] = {0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 69, 70, 75, 80, 85, 90, 95, 100};
         // Stick deadzones (K, Nov 20: stick drift): 0-50% of the stick's reach in 5s.
         constexpr int kDeadzones[] = {0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50};
+        // Subtitles (captions.cpp): where a voice's line goes, its size and the box's darkness.
+        constexpr Choice kSubtitlePositions[] = {{"bottom", "Bottom of the screen", "BOTTOM"},
+                                                 {"source", "Above the speaker", "ABOVE SPEAKER"}};
+        constexpr int kSubtitleSizes[] = {50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200};
+        constexpr int kSubtitleBackgrounds[] = {0, 10, 20, 30, 40, 50, 60, 70, 75, 80, 90, 100};
 
         // ---- builders -------------------------------------------------------------------------------------------
         constexpr Setting base(const char *id, Tab tab, const char *category, const char *name, const char *description,
@@ -141,6 +146,14 @@ namespace kamite::settings
         {
             Setting s = base(key, Tab::Controls, "Controller", name, description, "Game", key, "0", Kind::Slider);
             s.values = kDeadzones, s.valueCount = static_cast<int>(std::size(kDeadzones)), s.unit = "%";
+            return s;
+        }
+        template <size_t N>
+        constexpr Setting subtitleSlider(const char *name, const char *description, const char *key, const char *fallback,
+                                         const int (&values)[N])
+        {
+            Setting s = base(key, Tab::Interface, "Subtitles", name, description, "Subtitles", key, fallback, Kind::Slider);
+            s.values = values, s.valueCount = static_cast<int>(N), s.unit = "%";
             return s;
         }
         constexpr Setting brightness(const char *description)
@@ -391,6 +404,22 @@ namespace kamite::settings
         // F3 switches it too (and saves it).
         live(toggle(Tab::Interface, "Overlays", "FPS Counter", "Framerate & game speed statistics.", "Video",
                     "FpsCounter", false)),
+        // Subtitles & closed captions (captions.cpp; [Subtitles] in GHR.ini).
+        live(toggle(Tab::Interface, "Subtitles", "Subtitles", "Timed lines for cutscenes, movies\n& voices heard in play.",
+                    "Subtitles", "Subtitles", true)),
+        live(sub(toggle(Tab::Interface, "Subtitles", "Speaker Names", "The speaker's name over the line,\nwhere it's known.",
+                        "Subtitles", "SpeakerNames", true),
+                 "Subtitles")),
+        live(sub(choice(Tab::Interface, "Subtitles", "Position",
+                        "Voices heard in play can sit over whoever says them.\nCutscenes & the rest stay at the bottom.",
+                        "Subtitles", "Position", "bottom", kSubtitlePositions),
+                 "Subtitles")),
+        live(sub(subtitleSlider("Text Size", "How big the subtitles are.", "TextSize", "100", kSubtitleSizes), "Subtitles")),
+        live(toggle(Tab::Interface, "Subtitles", "Sound Captions", "Describes sounds & grunts:\n[glass breaks], [groans].",
+                    "Subtitles", "SoundCaptions", false)),
+        live(toggle(Tab::Interface, "Subtitles", "Music Captions", "Names the music when a track starts.", "Subtitles",
+                    "MusicCaptions", false)),
+        live(subtitleSlider("Background", "How dark the box behind each line is.", "Background", "75", kSubtitleBackgrounds)),
 
         // ---- Gameplay -------------------------------------------------------------------------------------------
         live(toggle(Tab::Gameplay, "Speed & Feed", "60 FPS",

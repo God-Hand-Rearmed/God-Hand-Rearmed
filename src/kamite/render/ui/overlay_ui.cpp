@@ -7,6 +7,7 @@
 #include "imgui_internal.h" // ImGui::RegisterUserTexture (the screen's images)
 
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -658,6 +659,39 @@ namespace
     }
 
     // The list over the picture, under the menu and the OSD.
+    // ---- the subtitles (captions.cpp draws them through these, in Render) ------------------------------------------
+    std::atomic<host_ui::CaptionDraw> g_captionDraw{nullptr};
+    ImFont *CaptionFont(const char *path)
+    {
+        const ScreenFont *f = ScreenFontFor(path);
+        return f && f->font ? f->font : ImGui::GetFont();
+    }
+    float CaptionMeasure(const char *font, const char *text, float size)
+    {
+        return CaptionFont(font)->CalcTextSizeA(size, FLT_MAX, 0.0f, text ? text : "").x;
+    }
+    void CaptionRect(float x0, float y0, float x1, float y1, uint32_t rgba)
+    {
+        ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), rgba);
+    }
+    void CaptionText(const char *font, const char *text, float x, float y, float size, uint32_t rgba)
+    {
+        ImGui::GetBackgroundDrawList()->AddText(CaptionFont(font), size, ImVec2(x, y), rgba, text ? text : "");
+    }
+    void DrawCaptions()
+    {
+        const host_ui::CaptionDraw draw = g_captionDraw.load();
+        if (!draw)
+            return;
+        const float *rect = g_presentRect; // this thread's
+        if (rect[2] - rect[0] <= 20.0f || rect[3] - rect[1] <= 20.0f)
+            return;
+        ImDrawList *list = ImGui::GetBackgroundDrawList();
+        list->PushClipRect(ImVec2(rect[0], rect[1]), ImVec2(rect[2], rect[3]), true);
+        draw(host_ui::CaptionCanvas{rect[0], rect[1], rect[2], rect[3], &CaptionMeasure, &CaptionRect, &CaptionText});
+        list->PopClipRect();
+    }
+
     void DrawScreen()
     {
         std::lock_guard<std::mutex> lock(g_screenMutex);
@@ -777,6 +811,8 @@ void SetScreen(const Ps2xScreenItem *items, uint32_t count, const char *strings,
         g_screenStrings.assign(strings, std::min(bytes, 1u << 20));
     g_screenStrings.push_back('\0'); // an offset past the end reads ""
 }
+
+void SetCaptionDraw(host_ui::CaptionDraw draw) { g_captionDraw = draw; }
 
 void SetSceneOffset(float ox, float oy)
 {
@@ -920,6 +956,7 @@ void Render()
         }
     }
 
+    DrawCaptions();
     DrawScreen();
 
     std::string top, bottom;

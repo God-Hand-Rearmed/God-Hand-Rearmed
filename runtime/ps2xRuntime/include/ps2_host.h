@@ -96,6 +96,10 @@ namespace ps2x::host
     // returns the SDL_WindowFlags to add (SDL_WINDOW_OPENGL when the window must take OpenGL ES, 0 for today's window)
     using WindowPrepFn = uint64_t (*)();
     void SetWindowPrep(WindowPrepFn fn);
+    // Called once by CloseHostWindow before the window is hidden (the host thread): the renderer gives the window's swap
+    // chain back (an HDR desktop stayed dark after the game ended with it still claimed)
+    using WindowReleaseFn = void (*)();
+    void SetWindowRelease(WindowReleaseFn fn);
 
     // The host UI over the new renderer's picture (the swap's step 4 D2: the F12 debugger): draw = false every present
     // call (its hotkeys), true inside the overlays' ImGui frame (draw it). Returns whether it is open: its ImGui then takes

@@ -2,6 +2,7 @@
 // ApplyInput and the resource calls run on the thread that owns the ImGui context, between NewFrame and Render.
 #pragma once
 
+#include "kamite/render/ui/host_ui.h"
 #include "runtime/ps2_ui.h"
 
 #include <cstdint>
@@ -27,6 +28,8 @@ namespace kamite::overlay_ui
     void SetOverlayPicture(uint32_t number);
     // The port's own screens (Options, Controls), drawn over the picture
     void SetScreen(const Ps2xScreenItem *items, uint32_t count, const char *strings, uint32_t bytes);
+    // The subtitles' drawing (host_ui::SetCaptionDraw), called in Render under the screen; nullptr: none
+    void SetCaptionDraw(host_ui::CaptionDraw draw);
     // The drawing thread: the scene draws' XYOFFSET (pixels) and where the frame went in the window (client pixels)
     // with its size in native GS pixels, before Render
     void SetSceneOffset(float ox, float oy);
