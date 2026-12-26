@@ -3,6 +3,7 @@
 // each other frame by frame.
 #pragma once
 
+#include <cstdint>
 #include <cstdio>
 #include <string>
 
@@ -12,11 +13,14 @@ namespace kamite::gpu
 	// bytes from now on. reportBase: <case>.<rate> (its <base>.gpupic.bin and PNGs).
 	bool Begin(const std::string& reportBase);
 	// Play (native_render.cpp begin): the frame list taken from the start, the
-	// read backs answered by ours, the pictures presented in the host layer's SDL window (ps2_host.h presenter).
+	// pictures presented in the host layer's SDL window (ps2_host.h presenter).
 	bool BeginPlay();
 	// Play (main.cpp, before the game window is made; the swap's step 5, option C): the window asks whether Direct3D 12 / Vulkan
 	// would open, and is made for OpenGL ES when neither would (or GraphicsAPI is gles)
 	void InstallWindowPrep();
+	// The sun's flare (native/sun_flare.cpp, the game's thread): the depth of the newest question answered, never waited for. Returns
+	// that question, 0: none yet
+	uint32_t SunDepth(uint16_t (&depth)[16]);
 	// The graphics API play draws with, by its name in the menus; "none yet" before the first picture
 	const char* ApiName();
 	// The replay ends (native_render.cpp report): everything drawn, the digest written, render.txt's "gpu" lines.

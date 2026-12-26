@@ -4,6 +4,7 @@
 #include "kamite/native/shadow.h"
 #include "kamite/native/chain_digest.h"
 #include "kamite/native/draw_list.h"
+#include "kamite/native/sun_flare.h"
 #include "kamite/render/native_render.h"
 #include "kamite/native/dead_frames.h"
 #include "kamite/audio/cri_native.h"
@@ -310,8 +311,10 @@ namespace kamite::native
         // Rung 5's native draws and the renderer (kamite/render/native_render.h)
 #if !defined(KAMITE_RELEASE)
         render::native_render::begin(replayCase() != nullptr);
+        sun_flare::install(replayCase() != nullptr);
 #else
         render::native_render::begin(false);
+        sun_flare::install(false);
 #endif
         // Native audio steps 1a / 1b (kamite/audio/cri_native.h): KAMITE_NATIVE_AUDIO, KAMITE_NATIVE_AUDIO_TICK; IOP natives,
         // registered before the IOP boots.

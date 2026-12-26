@@ -1627,13 +1627,8 @@ void GS::processImageData(const uint8_t *data, uint32_t sizeBytes)
 uint32_t GS::consumeLocalToHostBytes(uint8_t *dst, uint32_t maxBytes)
 {
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
-    // The renderer answers the read (gs_frame_list.h ReadHook): the list so far reaches it now, then its answer goes over the
-    // back end's zeros.
-    if (ps2x::gs::frame::readHooked())
-        handOn(true);
-    const uint32_t got = m_backend.ConsumeLocalToHostBytes(dst, maxBytes);
-    ps2x::gs::frame::readServed(dst, got);
-    return got;
+    handOn(true); // the list so far reaches the renderer now (native/sun_flare.cpp waits for it in a replay)
+    return m_backend.ConsumeLocalToHostBytes(dst, maxBytes); // zeros
 }
 
 // Save states (ps2_save_state.cpp): GIF data deferred at a stalled SIGNAL is not part of the state, so a save waits

@@ -93,7 +93,6 @@ namespace kamite::tex
 		// with the block address ^ 0x18). No stamp: no texture is read there.
 		void WriteCT32(u32 bp, u32 bw, u32 x, u32 y, u32 v);
 		void WriteZ16S(u32 bp, u32 bw, u32 x, u32 y, u16 v);
-		u16 ReadZ16S(u32 bp, u32 bw, u32 x, u32 y) const;
 		const u8* Block(u32 b) const { return m_vm.get() + static_cast<std::size_t>(b & (kBlocks - 1)) * 256; }
 		// A stamp per block, raised by every write that changes its bytes (a cached texture is stale once any block it
 		// reads moved; the same bytes sent again leave it, so the names stay).

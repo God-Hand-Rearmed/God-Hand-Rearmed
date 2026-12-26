@@ -2,6 +2,12 @@
 
 Newest first, one line per change; the code comments say how.
 
+## December 26, 2026
+
+- Faster: the game no longer waits for the graphics card while the sun's lens flare is in the picture. The first cutscene stuttered from it on slow graphics chips.
+- Linux and Steam Deck: the game's sound thread rests between its work instead of spinning (less CPU, steadier frames).
+- Internal: a test build for Android handhelds (tools/android); no release yet.
+
 ## December 23, 2026
 
 - Fix: no thin bright line above the title screen's copyright text any more (the game's own; higher resolutions showed it).

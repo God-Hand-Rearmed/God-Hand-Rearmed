@@ -4,6 +4,7 @@
 // picture hashed into <base>.gpupic.bin (frame, kind, two sums).
 #include "kamite/render/gpu/gpu.h"
 
+#include "kamite/native/sun_flare.h"
 #include "kamite/render/gpu/buffers.h"
 #include "kamite/render/gpu/census_table.h"
 #include "kamite/render/gpu/draw_plan.h"
@@ -327,15 +328,21 @@ namespace kamite::gpu
 			u64 records = 0, draws = 0, drawn = 0, passes = 0, segments = 0, under_parts = 0, screens[16] = {}, screens_skipped[16] = {};
 			u64 vsyncs = 0, pictures = 0, no_picture = 0, transfers = 0, images = 0, palettes = 0, resets = 0, memories = 0;
 			u64 textures_made = 0, texture_bytes = 0, unsupported_textures = 0, pipelines_late = 0;
-			u64 reads = 0, reads_answered = 0, reads_unanswered = 0; // the flare's depth read (ReadBack)
+			u64 suns = 0, suns_answered = 0, suns_skipped = 0; // the sun flare's questions (AskSun)
 			u64 rescales = 0, shadeboosts = 0, fxaas = 0; // step 4 C: scale changes, the frame's last passes
 			double ms_start = 0.0;
 			u64 ns_work = 0;
 		};
 
+		constexpr u32 kSunPixels = native::sun_flare::kPixels;
+		// (defined after Shared) the sun flare's answer to the game's thread; play, not a replay
+		void PublishSun(u32 question, const u16 (&depth)[kSunPixels]);
+		bool Playing();
+
 		class Renderer
 		{
 		public:
+			void CollectSuns(bool all);
 			bool Open(const Settings& set, const std::string& base);
 			void Close(std::FILE* report);
 			void Records(const u8* p, size_t n); // whole records
@@ -392,10 +399,15 @@ namespace kamite::gpu
 			float m_nextScale = 1.0f; // the Internal Resolution asked for (Rescale)
 			bool PostPasses(SDL_GPUTexture* from, int ow, int oh, SDL_GPUTexture*& out);
 			void StretchOver(SDL_GPURenderPass* rp, float dz, float dw, int tw, int th); // DrawStretchRect (0, 0, 1, 1) onto (0, 0, dz, dw)
-			u64 m_readSeq = 0;                              // read records seen (the list's numbers: gs_frame_list.h ReadHook)
-		public:
-			std::vector<std::pair<u64, std::vector<u8>>> m_readOut; // this Records call's answers (empty: not answered); Run hands them on
-		private:
+			// The sun flare's questions the graphics card hasn't answered yet, oldest first
+			struct SunAsk
+			{
+				u32 question = 0;
+				SDL_GPUTexture* tex = nullptr;
+				SDL_GPUTransferBuffer* tb = nullptr;
+				SDL_GPUFence* fence = nullptr;
+			};
+			std::deque<SunAsk> m_suns;
 			SDL_GPUTexture* m_null = nullptr;
 			SDL_GPUBuffer* m_vbuf = nullptr;
 			SDL_GPUBuffer* m_ibuf = nullptr;
@@ -574,9 +586,10 @@ namespace kamite::gpu
 				return static_cast<Renderer*>(user)->TextureFor(tex0, texa, clamp);
 			}
 			void Transfer(u64 blit, u64 pos, u64 reg, u8 dir);
-			void ReadBack(u64 blit, u64 pos, u64 reg);
+			void AskSun(u32 question);
 			// the swap's step 5 item 4, stage A: a target's rectangle (unscaled, inside its dirty one) written back into GS memory as
 			// GSTextureCache::Read does; the w x h rectangle of a target downloaded through a pass (StretchRect, nearest, 1x)
+			bool StartDownload(Target& t, SDL_GPUGraphicsPipeline* pipe, SDL_GPUTextureFormat fmt, int x, int y, int w, int h, SDL_GPUTexture*& tmp, SDL_GPUTransferBuffer*& tb);
 			bool DownloadTarget(Target& t, SDL_GPUGraphicsPipeline* pipe, SDL_GPUTextureFormat fmt, int x, int y, int w, int h, std::vector<u32>& out);
 			void WriteBack(u32 tbp0, Target& t);
 			void MarkWritten(SDL_GPUTexture* tex); // a target written outside a draw (screen ops, clears, copies): all of it drawn since
@@ -1019,7 +1032,7 @@ namespace kamite::gpu
 		// - the frame: the next show copies it to the shown picture (packet 0x752D80, sent by the main loop 0x30AEC8 or the vblank handler
 		//   0x30B148) before sceGsSwapDBuff (0x30CAA0) clears it
 		// - the depth: func_002F1758 (the main loop's end, 0x30B080) reads a few pixels back to see whether something hides an effect;
-		//   ReadBack answers from that memory until something is drawn. Every draw and pass that tests it comes after the clear (0x30AF30,
+		//   until something is drawn nothing hides or shows it (AskSun). Every draw and pass that tests it comes after the clear (0x30AF30,
 		//   then the frame's chain 0x30AF48): its texture starts at 0
 		// The glow's and the haze's pages are written before they're read, in the packets that read them.
 		void Renderer::LoadBuffers()
@@ -1629,7 +1642,7 @@ namespace kamite::gpu
 				m_writing = m_total > 0;
 			}
 			else if (dir == 1u)
-				ReadBack(blit, pos, reg);
+				LeftOut(LEFT_READ, "a read back (the game's only one is the sun flare's: native/sun_flare.cpp)");
 			else if (dir == 2u)
 				m_mem.Move(static_cast<u32>(blit & 0x3FFFu), static_cast<u32>((blit >> 16) & 0x3Fu), static_cast<u32>((blit >> 24) & 0x3Fu),
 					static_cast<int>(pos & 0x7FFu), static_cast<int>((pos >> 16) & 0x7FFu), static_cast<u32>((blit >> 32) & 0x3FFFu),
@@ -1637,52 +1650,81 @@ namespace kamite::gpu
 					w, h, ((pos >> 60) & 1u) != 0u, ((pos >> 59) & 1u) != 0u);
 		}
 
-		// The game reads the GS once a frame: func_002F1758 (0x30B080) takes a few pixels of the depth round the sun's place to see
-		// whether something hides its flare. From the depth buffer once something was drawn into it; until then a loaded state's memory.
-		void Renderer::ReadBack(u64 blit, u64 pos, u64 reg)
+		// The sun's flare asks whether something hides the sun (native/sun_flare.h): 16 pixels of the depth as the finished picture
+		// left it, copied on the graphics card and collected when it got there. In a replay, waited for here.
+		void Renderer::AskSun(u32 question)
 		{
-			const u64 seq = ++m_readSeq;
-			++m_n.reads;
-			const u32 sbp = static_cast<u32>(blit & 0x3FFFu), sbw = static_cast<u32>((blit >> 16) & 0x3Fu), spsm = static_cast<u32>((blit >> 24) & 0x3Fu);
-			const int sx = static_cast<int>(pos & 0x7FFu), sy = static_cast<int>((pos >> 16) & 0x7FFu);
-			const int w = static_cast<int>(reg & 0xFFFu), h = static_cast<int>((reg >> 32) & 0xFFFu);
-			std::vector<u32> px;
+			++m_n.suns;
 			Target& t = Buffer(0x0F8u, true);
-			const bool ours = spsm == 0x3Au && sbp == 0x0F8u * 32u && w > 0 && h > 0 && sx + w <= t.uw && sy + h <= t.uh;
 			Flush();
-			if (!ours || (t.held && !DownloadTarget(t, m_depthRead, SDL_GPU_TEXTUREFORMAT_R32_UINT, sx, sy, w, h, px)))
+			SunAsk ask;
+			ask.question = question;
+			if (!t.held) // a loaded state's first picture: its depth was drawn before the save
 			{
-				++m_n.reads_unanswered;
-				char what[96];
-				std::snprintf(what, sizeof(what), "a read back of PSM 0x%x, %dx%d at block 0x%x", spsm, w, h, sbp);
-				LeftOut(LEFT_READ, what);
-				m_readOut.emplace_back(seq, std::vector<u8>());
+				static constexpr u16 kHidden[kSunPixels] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
+				PublishSun(question, kHidden);
+				++m_n.suns_answered;
 				return;
 			}
-			std::vector<u8> out(static_cast<size_t>(w) * static_cast<size_t>(h) * 2u);
-			for (int y = 0, i = 0; y < h; y++)
-				for (int x = 0; x < w; x++, i++)
-				{
-					const u16 v = t.held ? static_cast<u16>(std::min(px[static_cast<size_t>(i)], 0xFFFFu)) : m_mem.ReadZ16S(sbp, sbw, static_cast<u32>(sx + x), static_cast<u32>(sy + y));
-					std::memcpy(&out[static_cast<size_t>(i) * 2u], &v, 2);
-				}
-			++m_n.reads_answered;
-			m_readOut.emplace_back(seq, std::move(out));
+			if (m_suns.size() >= 4 || !StartDownload(t, m_depthRead, SDL_GPU_TEXTUREFORMAT_R32_UINT, static_cast<int>(native::sun_flare::left(question)),
+				static_cast<int>(native::sun_flare::row(question)), static_cast<int>(kSunPixels), 1, ask.tex, ask.tb))
+			{
+				++m_n.suns_skipped; // the flare keeps the answers it has
+				return;
+			}
+			ask.fence = SDL_SubmitGPUCommandBufferAndAcquireFence(m_cmd);
+			m_cmd = nullptr;
+			if (!ask.fence)
+			{
+				Error(std::string("the sun flare's question: ") + SDL_GetError());
+				SDL_ReleaseGPUTransferBuffer(m_dev, ask.tb);
+				SDL_ReleaseGPUTexture(m_dev, ask.tex);
+				++m_n.suns_skipped;
+				return;
+			}
+			m_suns.push_back(ask);
+			if (!Playing())
+				CollectSuns(true);
 		}
 
-		// A w x h rectangle of a buffer at the PS2's resolution, its pixels' centres, through pipe
-		bool Renderer::DownloadTarget(Target& t, SDL_GPUGraphicsPipeline* pipe, SDL_GPUTextureFormat fmt, int x, int y, int w, int h,
-			std::vector<u32>& out)
+		// The answers that are there (all: every one, waited for), for the game's thread
+		void Renderer::CollectSuns(bool all)
+		{
+			while (!m_suns.empty())
+			{
+				const SunAsk ask = m_suns.front();
+				if (!all && !SDL_QueryGPUFence(m_dev, ask.fence))
+					return;
+				SDL_WaitForGPUFences(m_dev, true, &ask.fence, 1);
+				SDL_ReleaseGPUFence(m_dev, ask.fence);
+				m_suns.pop_front();
+				if (const u32* px = static_cast<const u32*>(SDL_MapGPUTransferBuffer(m_dev, ask.tb, false)))
+				{
+					u16 depth[kSunPixels];
+					for (u32 i = 0; i < kSunPixels; i++)
+						depth[i] = static_cast<u16>(std::min(px[i], 0xFFFFu));
+					SDL_UnmapGPUTransferBuffer(m_dev, ask.tb);
+					PublishSun(ask.question, depth);
+					++m_n.suns_answered;
+				}
+				SDL_ReleaseGPUTransferBuffer(m_dev, ask.tb);
+				SDL_ReleaseGPUTexture(m_dev, ask.tex);
+			}
+		}
+
+		// A w x h rectangle of a buffer at the PS2's resolution, its pixels' centres, through pipe, on its way into tb (tmp: what it goes through)
+		bool Renderer::StartDownload(Target& t, SDL_GPUGraphicsPipeline* pipe, SDL_GPUTextureFormat fmt, int x, int y, int w, int h,
+			SDL_GPUTexture*& tmp, SDL_GPUTransferBuffer*& tb)
 		{
 			SDL_GPUTextureCreateInfo ci = {};
 			ci.type = SDL_GPU_TEXTURETYPE_2D;
 			ci.format = fmt;
 			ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
 			ci.width = static_cast<u32>(w), ci.height = static_cast<u32>(h), ci.layer_count_or_depth = 1, ci.num_levels = 1;
-			SDL_GPUTexture* tmp = SDL_CreateGPUTexture(m_dev, &ci);
+			tmp = SDL_CreateGPUTexture(m_dev, &ci);
 			const u32 bytes = static_cast<u32>(w) * static_cast<u32>(h) * 4u;
 			SDL_GPUTransferBufferCreateInfo ti = {SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, bytes, 0};
-			SDL_GPUTransferBuffer* tb = tmp ? SDL_CreateGPUTransferBuffer(m_dev, &ti) : nullptr;
+			tb = tmp ? SDL_CreateGPUTransferBuffer(m_dev, &ti) : nullptr;
 			if (!tmp || !tb)
 			{
 				Error(std::string("write back: ") + SDL_GetError());
@@ -1715,6 +1757,17 @@ namespace kamite::gpu
 			SDL_GPUTextureTransferInfo dst = {tb, 0, static_cast<u32>(w), static_cast<u32>(h)};
 			SDL_DownloadFromGPUTexture(cp, &src, &dst);
 			SDL_EndGPUCopyPass(cp);
+			return true;
+		}
+
+		// The same, waited for
+		bool Renderer::DownloadTarget(Target& t, SDL_GPUGraphicsPipeline* pipe, SDL_GPUTextureFormat fmt, int x, int y, int w, int h,
+			std::vector<u32>& out)
+		{
+			SDL_GPUTexture* tmp = nullptr;
+			SDL_GPUTransferBuffer* tb = nullptr;
+			if (!StartDownload(t, pipe, fmt, x, y, w, h, tmp, tb))
+				return false;
 			Submit(true);
 			const u32* px = static_cast<const u32*>(SDL_MapGPUTransferBuffer(m_dev, tb, false));
 			out.assign(px, px + static_cast<size_t>(w) * static_cast<size_t>(h));
@@ -2232,6 +2285,8 @@ namespace kamite::gpu
 			}
 			if (op.kind == kScreenClear)
 			{
+				if (op.pad != 0u)
+					AskSun(op.pad);
 				ClearTarget(picture.tex, false, op.value, 0.0f); // the clear's colour, its alpha byte as it is
 				ClearTarget(Buffer(0xF8u, true).tex, true, 0u, 0.0f);
 				return;
@@ -3218,6 +3273,7 @@ namespace kamite::gpu
 			if (m_dev)
 			{
 				Submit(true);
+				CollectSuns(true);
 				Collect(true);
 			}
 			if (report)
@@ -3268,9 +3324,9 @@ namespace kamite::gpu
 					std::fprintf(report, "gpu God Hand's buffers read as textures (buffers.h): reads %llu, copies %llu, views made %llu\n",
 						static_cast<unsigned long long>(m_viewReads), static_cast<unsigned long long>(m_viewCopies), static_cast<unsigned long long>(m_viewsMade));
 				}
-				std::fprintf(report, "gpu read backs: %llu records, answered %llu, not answered %llu\n",
-					static_cast<unsigned long long>(m_n.reads), static_cast<unsigned long long>(m_n.reads_answered),
-					static_cast<unsigned long long>(m_n.reads_unanswered));
+				std::fprintf(report, "gpu the sun's flare: asked %llu, answered %llu, skipped %llu (the graphics card too far behind)\n",
+					static_cast<unsigned long long>(m_n.suns), static_cast<unsigned long long>(m_n.suns_answered),
+					static_cast<unsigned long long>(m_n.suns_skipped));
 				// the first draws of each gap (dev: where the renderer's model ends; strip-list.md)
 				for (u32 g = 0; g < G_COUNT; g++)
 					for (const GapSeen& e : m_gapSeen[g])
@@ -3488,11 +3544,10 @@ namespace kamite::gpu
 			std::condition_variable snap_cv;
 			std::condition_variable room_cv; // stage A: Tap waits on it while the render thread is kMaxChunks behind
 			u64 tap_waits = 0;
-			// step 4, A: the read backs' answers by the list's numbers (empty: not answered), from the render thread to ReadHook
-			std::mutex read_m;
-			std::condition_variable read_cv;
-			std::map<u64, std::vector<u8>> answers;
-			u64 read_unanswered = 0, read_timeouts = 0, read_served = 0;
+			// The sun flare's newest answer, from the render thread to the game's (SunDepth)
+			std::mutex sun_m;
+			u32 sun_question = 0;
+			u16 sun_depth[kSunPixels] = {};
 			// step 4 D, play (BeginPlay): the shown pictures, from the render thread to the host thread's
 			// present (three: the latest, the one a present may still read, one to copy into); the GS's present settings
 			bool play = false;
@@ -3518,6 +3573,14 @@ namespace kamite::gpu
 		{
 			static Shared s;
 			return s;
+		}
+		bool Playing() { return S().play; }
+		void PublishSun(u32 question, const u16 (&depth)[kSunPixels])
+		{
+			Shared& s = S();
+			std::lock_guard<std::mutex> lock(s.sun_m);
+			s.sun_question = question;
+			std::copy(std::begin(depth), std::end(depth), std::begin(s.sun_depth));
 		}
 		constexpr size_t kMaxChunks = 64; // the list's chunks (64-200 KB each) the render thread may be behind
 
@@ -3998,15 +4061,9 @@ namespace kamite::gpu
 				if (whole && s.open_ok)
 				{
 					s.renderer->Records(s.pending.data(), whole);
-					if (!s.renderer->m_readOut.empty())
-					{
-						std::lock_guard<std::mutex> lock(s.read_m);
-						for (auto& a : s.renderer->m_readOut)
-							s.answers[a.first] = std::move(a.second);
-						s.renderer->m_readOut.clear();
-						s.read_cv.notify_all();
-					}
 				}
+				if (s.open_ok)
+					s.renderer->CollectSuns(false);
 				s.pending.erase(s.pending.begin(), s.pending.begin() + static_cast<std::ptrdiff_t>(whole));
 			}
 		}
@@ -4031,31 +4088,6 @@ namespace kamite::gpu
 			out = std::move(s.snap_out);
 			return !out.empty();
 		}
-
-		// gs_frame_list.h ReadHook (the EE thread, the front end's lock held): the answer to read `seq`, waited for (the list
-		// reached the render thread at the read: gs_frontend.cpp)
-		bool ReadHook(uint64_t seq, uint8_t* bytes, uint32_t size)
-		{
-			Shared& s = S();
-			std::unique_lock<std::mutex> lock(s.read_m);
-			if (!s.open_ok)
-				return false;
-			if (!s.read_cv.wait_for(lock, std::chrono::seconds(20), [&] { return s.answers.count(seq) != 0; }))
-			{
-				++s.read_timeouts;
-				return false;
-			}
-			const std::vector<u8> ours = std::move(s.answers[seq]);
-			s.answers.erase(seq);
-			if (ours.empty())
-			{
-				++s.read_unanswered;
-				return false;
-			}
-			std::memcpy(bytes, ours.data(), std::min<size_t>(size, ours.size()));
-			++s.read_served;
-			return true;
-		}
 	} // namespace
 
 	bool Begin(const std::string& reportBase)
@@ -4079,11 +4111,6 @@ namespace kamite::gpu
 			s.stop = false;
 		}
 		ps2x::gs::frame::setTap(&Tap);
-		{
-			std::lock_guard<std::mutex> lock(s.read_m);
-			s.answers.clear();
-		}
-		ps2x::gs::frame::setReadHook(&ReadHook);
 		GSListBackend::SetSnapshotHook(&SnapshotHook);
 		s.thread = std::thread(Run);
 		std::fprintf(stderr, "[gpu] the renderer in a replay: %s\n", s.open_ok ? "drawing" : "the device didn't open");
@@ -4103,15 +4130,18 @@ namespace kamite::gpu
 			s.stop = false;
 		}
 		ps2x::gs::frame::setTap(&Tap);
-		{
-			std::lock_guard<std::mutex> lock(s.read_m);
-			s.answers.clear();
-		}
-		ps2x::gs::frame::setReadHook(&ReadHook);
 		GSListBackend::SetSnapshotHook(&SnapshotHook);
 		ps2x::host::SetPresenter(&PresentOnHost); // the device opens at the first present (the window's thread)
 		std::fprintf(stderr, "[gpu] play: the frame list taken from the start\n");
 		return true;
+	}
+
+	uint32_t SunDepth(uint16_t (&depth)[16])
+	{
+		Shared& s = S();
+		std::lock_guard<std::mutex> lock(s.sun_m);
+		std::copy(std::begin(s.sun_depth), std::end(s.sun_depth), std::begin(depth));
+		return s.sun_question;
 	}
 
 	const char* ApiName() { return g_apiName; }
@@ -4123,7 +4153,6 @@ namespace kamite::gpu
 		Shared& s = S();
 		if (!s.renderer)
 			return;
-		ps2x::gs::frame::setReadHook(nullptr);
 		GSListBackend::SetSnapshotHook(nullptr);
 		ps2x::gs::frame::setTap(nullptr);
 		{
@@ -4138,11 +4167,6 @@ namespace kamite::gpu
 		s.renderer->Close(report);
 		if (report)
 		{
-			std::lock_guard<std::mutex> lock(s.read_m);
-			// (replay_verdict.py read_report reads this line, the GS's 0s included)
-			std::fprintf(report, "gpu read back answers (step 4, A; live: the EE takes ours, the new renderer alone): equal to the GS's 0, differ 0, "
-				"not answered %llu, timed out %llu, ours served %llu\n", static_cast<unsigned long long>(s.read_unanswered),
-				static_cast<unsigned long long>(s.read_timeouts), static_cast<unsigned long long>(s.read_served));
 			std::fprintf(report, "gpu the list's back pressure: the front end waited %llu times for the render thread (%zu chunks behind)\n",
 				static_cast<unsigned long long>(s.tap_waits), kMaxChunks);
 		}

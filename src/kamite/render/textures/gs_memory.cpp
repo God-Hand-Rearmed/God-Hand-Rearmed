@@ -419,11 +419,6 @@ namespace kamite::tex
 		Store16(m_vm.get() + (static_cast<std::size_t>(Addr16S(bp, bw, x, y) ^ (0x18u << 7)) << 1), v);
 	}
 
-	u16 Memory::ReadZ16S(u32 bp, u32 bw, u32 x, u32 y) const
-	{
-		return Load16(m_vm.get() + (static_cast<std::size_t>(Addr16S(bp, bw, x, y) ^ (0x18u << 7)) << 1));
-	}
-
 	void Memory::WriteCT32(u32 bp, u32 bw, u32 x, u32 y, u32 v)
 	{
 		Store32(m_vm.get() + (static_cast<std::size_t>(Addr32(bp, bw, x, y)) << 2), v);

@@ -115,8 +115,7 @@ namespace ps2x::gs::frame
             uint64_t clutTex0 = 0, clutTexclut = 0;
             uint32_t nextCbp = 0;
             bool clutDirty = true;
-            uint64_t readSeq = 0;    // read records put so far (step 4: their numbers)
-            uint64_t serveSeq = 0;   // the last read put, until the EE's bytes reach readServed (0: none)
+
             std::vector<uint8_t> out;
             Stats stats;
             // the buffers drawn to so far (FRAME / ZBUF and their spans): a texture on one is a target's picture
@@ -491,18 +490,13 @@ namespace ps2x::gs::frame
             void transfer(uint8_t dir)
             {
                 const uint64_t blit = r[R_BITBLTBUF], pos = r[R_TRXPOS], reg = r[R_TRXREG];
-                serveSeq = 0;
                 if (dir == 1u)
                 {
-                    // A read back (func_002F1758, the main loop's last call): its place is its packet's, behind the frame's chain,
-                    // whenever the EE takes the bytes. An empty rectangle reads nothing.
-                    const bool empty = (reg & 0xFFFu) == 0u || ((reg >> 32) & 0xFFFu) == 0u;
+                    // A read back: the game's one is answered another way (src/kamite/native/sun_flare.cpp), so none is expected; the EE
+                    // gets zeros. An empty rectangle reads nothing.
                     ++stats.reads;
-                    if (!empty)
+                    if ((reg & 0xFFFu) != 0u && ((reg >> 32) & 0xFFFu) != 0u)
                         close(E_READ);
-                    ++readSeq;
-                    if (!empty)
-                        serveSeq = readSeq; // the bytes the EE reads next are this read's
                 }
                 else if (open && dir != 3u)
                 {
@@ -846,7 +840,6 @@ namespace ps2x::gs::frame
     {
         if (!on())
             return;
-        g.serveSeq = 0;
         g.close(E_RESET);
         ++g.stats.resets;
         g.put<uint8_t>(K_RESET);
@@ -924,22 +917,6 @@ namespace ps2x::gs::frame
     }
     void setOptionTap(OptionTap tap) { g_optionTap.store(tap, std::memory_order_release); }
 
-    namespace
-    {
-        std::atomic<ReadHook> g_readHook{nullptr};
-    }
-    void setReadHook(ReadHook hook) { g_readHook.store(hook, std::memory_order_release); }
-    bool readHooked() { return on() && g_readHook.load(std::memory_order_acquire) != nullptr; }
-    void readServed(uint8_t *dst, uint32_t bytes)
-    {
-        // the front end's state lock is held (GS::consumeLocalToHostBytes): g is its
-        if (!on() || g.serveSeq == 0u || !dst || bytes == 0u)
-            return;
-        const uint64_t seq = g.serveSeq;
-        g.serveSeq = 0u; // the VIF1 FIFO takes a read whole in one call (ps2_memory.cpp refillVif1DownloadFifo)
-        if (const ReadHook hook = g_readHook.load(std::memory_order_acquire))
-            hook(seq, dst, bytes);
-    }
     void option(const char *key, const char *value)
     {
         if (const OptionTap tap = g_optionTap.load(std::memory_order_acquire); tap && key && value)

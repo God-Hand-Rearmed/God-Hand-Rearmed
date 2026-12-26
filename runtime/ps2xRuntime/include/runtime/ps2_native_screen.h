@@ -33,7 +33,8 @@ enum : uint32_t
     kScreenShow,          // the finished picture becomes the shown one. value: a row's own weight (of 128; the two next to it share the
                           // rest: the game's flicker filter, 128 without). table: the game's packet, count quadwords. pad: the
                           // number of the hitbox lines that go with it (render/ui/host_ui.h), 0: none
-    kScreenClear,         // the new picture starts: colour value, the farthest depth. table, count: the same
+    kScreenClear,         // the new picture starts: colour value, the farthest depth. table, count: the same. pad: the sun flare's
+                          // question about the depth before it is cleared (native/sun_flare.h), 0: none
                           // (both: the GS draws the packet itself while it lacks a target they need)
     kScreenFan,           // an afterimage, an impact: count fans of kScreenFanWords, value bit 0: of the last shown picture, else of this
                           // one; bit 1: added, not blended. A fan: the middle and 4 corners as the haze's; how far from each its part of
